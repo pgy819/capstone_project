@@ -1,0 +1,15 @@
+port COM3
+log folder C:\capstone_project\rcws_stage1\stage2_tune\20261130_041128
+BASE MUST STAY STILL. Hand near B1 (ESTOP). Ctrl-C stops.
+gains before: (0.76, 32.0, 0.008)
+0) axis alignment (Ki 4)
+  align r+3  dir -38.8 deg  off-axis  38%
+  align p+3  dir -31.0 deg  off-axis  25%
+  align r+3  dir  -1.6 deg  off-axis   9%
+  align p+3  dir  +5.6 deg  off-axis  15%
+   -> mount yaw trim -34.9 deg in total, residual +2.0 deg
+A) Ki sweep (kp = kd = 0)
+  kp 0.000 ki   4.0 kd 0.0000  r+3  dir  -0.9  os   0%  settle 0.91s  rings 0  ss   8%  off-axis   8%  jit 0.006  ok
+  kp 0.000 ki   4.0 kd 0.0000  p+3  dir  +4.1  os   0%  settle 1.20s  rings 0  ss  16%  off-axis  14%  jit 0.007  FAIL: not settled, steady error 16%
+STOPPED: even Ki 4 is not stable (not settled, steady error 16%): check the CSV - not a gain problem
+levelling left OFF (neutral). 's2 level on' to run with the gains above.

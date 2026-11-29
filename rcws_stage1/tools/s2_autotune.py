@@ -116,9 +116,14 @@ def stat(link):
 
 
 def set_gains(link, g):
-    link.send("s2 gains %.4f %.3f %.5f" % g)
-    if link.wait(lambda s: s.startswith("gains"), 1.5) != "gains set":
-        raise Abort("gains not accepted: %r" % (g,))
+    # a byte lost on the console line garbles the command ("? 'help'"): resend
+    for _ in range(3):
+        link.send("s2 gains %.4f %.3f %.5f" % g)
+        r = link.wait(lambda s: s.startswith("gains") or s.startswith("?"), 1.5)
+        if r == "gains set":
+            return
+        link.drain(0.2)
+    raise Abort("gains not accepted: %r" % (g,))
 
 
 def enter_run(link):
@@ -145,7 +150,16 @@ def enter_run(link):
 # ---------------------------------------------------------------------------------------------------
 # one step test
 # ---------------------------------------------------------------------------------------------------
-def run_step(link, axis, amp, hold_ms):
+def run_step(link, axis, amp, hold_ms, tries=3):
+    res = run_step1(link, axis, amp, hold_ms)
+    while res.get("status") in ("garbled", "timeout") and tries > 1:
+        tries -= 1
+        link.drain(0.5)
+        res = run_step1(link, axis, amp, hold_ms)
+    return res
+
+
+def run_step1(link, axis, amp, hold_ms):
     link.send("s2 step %s %.2f %d" % (axis, amp, hold_ms))
     hdr = None
     rows = []
@@ -153,6 +167,8 @@ def run_step(link, axis, amp, hold_ms):
     for s in link.lines(15.0):
         if s.startswith("STEP refused"):
             return {"status": "refused", "msg": s}
+        if hdr is None and s.startswith("?"):
+            return {"status": "garbled"}
         if s.startswith("STEP BEGIN"):
             hdr = dict(kv.split("=", 1) for kv in s.split()[2:])
         elif s.startswith("D,") and hdr is not None:
@@ -233,13 +249,12 @@ def analyse(res):
     if amp < 0:
         want += 180.0
     m["dir_err"] = (math.degrees(math.atan2(dp, dr)) - want + 180.0) % 360.0 - 180.0
-    why = []
+    why = []                          # instability: stops a sweep
     if m["overshoot"] > OVERSHOOT_MAX: why.append("overshoot %.0f%%" % (100 * m["overshoot"]))
     if m["crossings"] > CROSSINGS_MAX: why.append("rings (%d crossings)" % m["crossings"])
-    if not m["settled"]: why.append("not settled")
-    if m["steady"] > STEADY_MAX: why.append("steady error %.0f%%" % (100 * m["steady"]))
     if m["coupling"] > COUPLING_MAX: why.append("off-axis %.0f%%" % (100 * m["coupling"]))
-    m["pass"] = not why
+    m["pass"] = not why               # stable (a slow response still passes)
+    m["slow"] = (not m["settled"]) or m["steady"] > STEADY_MAX
     m["why"] = ", ".join(why)
     m["score"] = m["settle_s"] + 2.0 * m["overshoot"] + 5.0 * m["steady"] + 0.1 * m["crossings"]
     return m
@@ -389,6 +404,9 @@ class Tuner:
         g = (kp, ki, kd)
         say("D) verify kp %.3f ki %.1f kd %.4f, both axes, both signs" % g)
         m = self.measure(g, axes=("r", "p"), amps=(AMP_DEG, -AMP_DEG))
+        if m["pass"] and m["slow"]:
+            m["pass"] = False
+            m["why"] = "stable but does not settle within %.1f s" % (HOLD_MS / 1000.0)
         return g, m
 
 
@@ -397,7 +415,7 @@ def fmt(m):
         return "FAIL: " + m.get("why", "")
     s = "dir %+5.1f  os %3.0f%%  settle %.2fs  rings %d  ss %3.0f%%  off-axis %3.0f%%  jit %.3f" % (
         m.get("dir_err", 0.0), 100 * m["overshoot"], m["settle_s"], m["crossings"], 100 * m["steady"], 100 * m["coupling"], m["jitter"])
-    return s + ("  ok" if m["pass"] else "  FAIL: " + m["why"])
+    return s + (("  ok (slow)" if m["slow"] else "  ok") if m["pass"] else "  UNSTABLE: " + m["why"])
 
 
 # ---------------------------------------------------------------------------------------------------

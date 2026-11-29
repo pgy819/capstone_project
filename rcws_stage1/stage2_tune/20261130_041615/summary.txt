@@ -1,0 +1,36 @@
+port COM3
+log folder C:\capstone_project\rcws_stage1\stage2_tune\20261130_041615
+BASE MUST STAY STILL. Hand near B1 (ESTOP). Ctrl-C stops.
+gains before: (0.0, 4.0, 0.0)
+0) axis alignment (Ki 4)
+  align r+3  dir  +4.0 deg  off-axis   7%
+  align p+3  dir  +7.9 deg  off-axis  16%
+  align r+3  dir  +0.0 deg  off-axis  10%
+  align p+3  dir  +3.7 deg  off-axis  12%
+   -> mount yaw trim +5.9 deg in total, residual +1.9 deg
+A) Ki sweep (kp = kd = 0)
+  kp 0.000 ki   4.0 kd 0.0000  r+3  dir  -1.4  os   0%  settle 1.00s  rings 0  ss   9%  off-axis  13%  jit 0.006  ok
+  kp 0.000 ki   4.0 kd 0.0000  p+3  dir  +8.9  os   0%  settle 1.19s  rings 0  ss  12%  off-axis  15%  jit 0.006  ok (slow)
+  kp 0.000 ki   6.0 kd 0.0000  r+3  dir  -7.1  os   0%  settle 0.72s  rings 0  ss   9%  off-axis  14%  jit 0.006  ok
+  kp 0.000 ki   6.0 kd 0.0000  p+3  dir  +1.6  os   0%  settle 0.82s  rings 0  ss   7%  off-axis   8%  jit 0.007  ok
+  kp 0.000 ki   8.0 kd 0.0000  r+3  dir  -8.0  os   3%  settle 0.47s  rings 0  ss   6%  off-axis  17%  jit 0.004  ok
+  kp 0.000 ki   8.0 kd 0.0000  p+3  dir  +2.8  os   0%  settle 0.36s  rings 0  ss   5%  off-axis  10%  jit 0.004  ok
+  kp 0.000 ki  12.0 kd 0.0000  r+3  dir -10.8  os  31%  settle 0.44s  rings 2  ss   4%  off-axis  28%  jit 0.000  UNSTABLE: overshoot 31%
+   -> Ki 8.0 (last stable 8.0, rings at 12)
+B) Kd sweep at Ki 8.0
+  kp 0.000 ki   8.0 kd 0.0000  r+3  dir +17.3  os   4%  settle 0.48s  rings 0  ss   5%  off-axis  22%  jit 0.003  ok
+  kp 0.000 ki   8.0 kd 0.0000  p+3  dir  +6.0  os   0%  settle 0.55s  rings 0  ss   6%  off-axis  13%  jit 0.004  ok
+  kp 0.000 ki   8.0 kd 0.0020  r+3  dir  -5.3  os   2%  settle 0.69s  rings 0  ss   2%  off-axis  13%  jit 0.005  ok
+  kp 0.000 ki   8.0 kd 0.0020  p+3  dir  +7.7  os   0%  settle 0.30s  rings 0  ss   8%  off-axis  14%  jit 0.005  ok
+  kp 0.000 ki   8.0 kd 0.0040  r+3  dir  -5.4  os   4%  settle 0.44s  rings 0  ss   5%  off-axis  14%  jit 0.004  ok
+  kp 0.000 ki   8.0 kd 0.0040  p+3  dir  +5.7  os   3%  settle 0.50s  rings 0  ss   7%  off-axis  13%  jit 0.005  ok
+  kp 0.000 ki   8.0 kd 0.0080  r+3  dir  -4.2  os   0%  settle 0.37s  rings 0  ss   4%  off-axis  12%  jit 0.007  ok
+  kp 0.000 ki   8.0 kd 0.0080  p+3  dir  +6.0  os   1%  settle 0.34s  rings 0  ss   7%  off-axis  13%  jit 0.006  ok
+  kp 0.000 ki   8.0 kd 0.0120  r+3  dir  -3.6  os   0%  settle 0.37s  rings 0  ss   6%  off-axis  13%  jit 0.009  ok
+  kp 0.000 ki   8.0 kd 0.0120  p+3  dir  +5.0  os   2%  settle 0.33s  rings 0  ss   5%  off-axis  12%  jit 0.010  ok
+   -> Kd 0.0120
+C) Kp sweep at Ki 8.0 Kd 0.0120
+  kp 0.000 ki   8.0 kd 0.0120  r+3  dir  -4.9  os   4%  settle 0.41s  rings 0  ss   5%  off-axis  15%  jit 0.011  ok
+  kp 0.000 ki   8.0 kd 0.0120  p+3  dir  +4.8  os   0%  settle 0.34s  rings 0  ss   7%  off-axis  13%  jit 0.010  ok
+STOPPED: gains not accepted: (0.1, 8.0, 0.012)
+levelling left OFF (neutral). 's2 level on' to run with the gains above.
