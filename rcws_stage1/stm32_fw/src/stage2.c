@@ -1175,7 +1175,6 @@ static void cal_poll(void)
     float tilt_deg = 0.0f;
     const int r = S2_MountCalibrate(cal_q_level, q, &m, &tilt_deg);
     if (r == -1) { vput("tilt only "); vput_f(tilt_deg, 1); vput(" deg (need >= 5)\r\n"); return; }
-    if (r == -2) { vput("tilt axis off the handle axis: tilt about the handles only\r\n"); return; }
     float r1, p1, r2, p2;
     S2_PlatformTilt(&m, cal_q_level, &r1, &p1);
     S2_PlatformTilt(&m, q, &r2, &p2);

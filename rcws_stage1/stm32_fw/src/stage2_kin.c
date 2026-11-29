@@ -180,32 +180,26 @@ static void norm3(float v[3])
 
 int S2_MountCalibrate(const float q_level[4], const float q_tilt[4], S2Mount_t *m, float *tilt_deg)
 {
-    float R1[3][3], R2[3][3], Rr[3][3];
+    /* Gravity only: the world "up" seen in the sensor frame at both poses. A turn about the vertical
+       between the two captures (hand-held) does not move "up", so it cannot spoil the result.
+       Platform +roll about +x lifts +y: "up" in the platform frame moves from +z toward +y, hence
+       x_P = normalise(up_tilt x up_level). */
+    float R1[3][3], R2[3][3];
     S2_QuatToR(q_level, R1);
     S2_QuatToR(q_tilt, R2);
-    float zp[3] = { R1[2][0], R1[2][1], R1[2][2] };          /* R_ws^T e_z */
+    float zp[3] = { R1[2][0], R1[2][1], R1[2][2] };          /* R_ws^T e_z at the level pose */
+    float u2[3] = { R2[2][0], R2[2][1], R2[2][2] };          /* ... at the tilted pose */
     norm3(zp);
-    for (int i = 0; i < 3; i++) {                            /* Rr = R1^T R2 */
-        for (int j = 0; j < 3; j++) {
-            Rr[i][j] = R1[0][i] * R2[0][j] + R1[1][i] * R2[1][j] + R1[2][i] * R2[2][j];
-        }
-    }
-    float c = (Rr[0][0] + Rr[1][1] + Rr[2][2] - 1.0f) * 0.5f;
+    norm3(u2);
+    float c = zp[0] * u2[0] + zp[1] * u2[1] + zp[2] * u2[2];
     if (c > 1.0f) { c = 1.0f; }
     if (c < -1.0f) { c = -1.0f; }
-    const float ang = acosf(c);
-    *tilt_deg = ang * 57.2957795f;
+    *tilt_deg = acosf(c) * 57.2957795f;
     if (*tilt_deg < 5.0f) {
         return -1;
     }
-    float ax[3] = { Rr[2][1] - Rr[1][2], Rr[0][2] - Rr[2][0], Rr[1][0] - Rr[0][1] };
-    norm3(ax);
-    const float d = ax[0] * zp[0] + ax[1] * zp[1] + ax[2] * zp[2];
-    if (fabsf(d) > 0.342f) {                                  /* sin 20 deg */
-        return -2;
-    }
-    float xp[3] = { ax[0] - d * zp[0], ax[1] - d * zp[1], ax[2] - d * zp[2] };
-    norm3(xp);
+    float xp[3] = { u2[1] * zp[2] - u2[2] * zp[1], u2[2] * zp[0] - u2[0] * zp[2], u2[0] * zp[1] - u2[1] * zp[0] };
+    norm3(xp);                                               /* already perpendicular to zp */
     const float yp[3] = { zp[1] * xp[2] - zp[2] * xp[1], zp[2] * xp[0] - zp[0] * xp[2], zp[0] * xp[1] - zp[1] * xp[0] };
     for (int i = 0; i < 3; i++) {
         m->R[i][0] = xp[i];

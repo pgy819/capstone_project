@@ -111,7 +111,8 @@ static void test_mount(void)
         double W[3][3], S[3][3];
         float q1[4], q2[4], tilt_deg;
         rotd(0, 0, yaw0, W); matmul(W, Rps, S); R_to_quat(S, q1);
-        rotd(0.2094, 0, yaw0, W); matmul(W, Rps, S); R_to_quat(S, q2);      /* +12 deg roll */
+        /* +12 deg roll, and the hand also turned it about the vertical by up to +-30 deg in between */
+        rotd(0.2094, 0, yaw0 + (rand() / (double)RAND_MAX - 0.5) * 1.05, W); matmul(W, Rps, S); R_to_quat(S, q2);
         S2Mount_t m;
         CHECK(S2_MountCalibrate(q1, q2, &m, &tilt_deg) == 0);
         CHECK(fabsf(tilt_deg - 12.0f) < 0.05f);
@@ -144,7 +145,7 @@ static void test_mount(void)
         rotd(0.035, 0, 0, W); matmul(W, Rps, S); R_to_quat(S, q2);
         CHECK(S2_MountCalibrate(q1, q2, &m, &t) == -1);                    /* 2 deg only */
         rotd(0, 0, 0.26, W); matmul(W, Rps, S); R_to_quat(S, q2);
-        CHECK(S2_MountCalibrate(q1, q2, &m, &t) == -2);                    /* yaw, not a tilt */
+        CHECK(S2_MountCalibrate(q1, q2, &m, &t) == -1);                    /* yaw only: no tilt at all */
     }
     /* quaternion mean with sign flips */
     S2QuatAcc_t a;

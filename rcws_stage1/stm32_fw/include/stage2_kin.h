@@ -66,8 +66,8 @@ void  S2_GyroToPlatform(const S2Mount_t *m, const float g_s[3], float g_p[3]);
 /**
  * Calibration: q_level = mean quaternion with the base on a level table (platform level, servos at
  * neutral); q_tilt = mean quaternion with the ID3 side (+y) lifted by >= 5 deg about the handle axis.
- * Returns 0 ok, -1 tilt too small, -2 tilt axis too far out of the level plane (> 20 deg).
- * *tilt_deg = measured tilt of step 2.
+ * Uses the gravity direction of both poses only, so a turn about the vertical in between (hand-held)
+ * is ignored. Returns 0 ok, -1 tilt too small (< 5 deg). *tilt_deg = measured tilt of step 2.
  */
 int S2_MountCalibrate(const float q_level[4], const float q_tilt[4], S2Mount_t *m, float *tilt_deg);
 
