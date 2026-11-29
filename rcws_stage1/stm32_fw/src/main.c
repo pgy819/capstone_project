@@ -605,7 +605,9 @@ static void MX_GPIO_Init(void)
     GPIO_InitTypeDef g = {0};
 
     __HAL_RCC_GPIOA_CLK_ENABLE();
-    __HAL_RCC_GPIOB_CLK_ENABLE();      /* laser.h may move the laser to PB10 */
+#if defined(RCWS_LASER) && (LASER_PORT_BASE == GPIOB_BASE)
+    __HAL_RCC_GPIOB_CLK_ENABLE();      /* laser on port B (laser.h) */
+#endif
     __HAL_RCC_GPIOC_CLK_ENABLE();
 
     HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4 | GPIO_PIN_5, GPIO_PIN_RESET);
