@@ -55,8 +55,21 @@ typedef struct {
     uint32_t packets, grv, gyro, i2c_err, restarts, cont_skipped;
 } BnoStats_t;
 
-/** Blocking init (thread mode). Returns 0 ok, <0 error (-1 no device, -2 no reset answer, -3 no reports). */
+/** What Bno_Init saw (printed by Stage 2 on failure). */
+typedef struct {
+    uint8_t  step;          /* last step reached: 1 bus, 2 wait INT, 3 address, 4 reset msg, 5 enable, 6 first report, 7 ok */
+    uint8_t  sda_idle, scl_idle;   /* 1 = line high when released (pull-up ok) */
+    uint8_t  int_in_reset;  /* 1 = INT high while RST held low (pull-up / wiring ok) */
+    uint8_t  int_seen;      /* 1 = INT went low after reset (hub booted, INT wired) */
+    uint16_t int_ms;        /* time from reset release to INT low */
+    uint8_t  ack_4a, ack_4b;
+    uint16_t pkts, read_err;
+} BnoDiag_t;
+
+/** Blocking init (thread mode); may be called again to retry. Returns 0 ok, <0 error:
+ *  -1 I2C peripheral, -2 no ACK at 0x4A/0x4B, -3 no "reset complete", -4 command write, -5 no Game RV report. */
 int Bno_Init(void);
+const BnoDiag_t *Bno_Diag(void);
 
 /** Latest published sample (ISR-safe, copy). Returns 0 until the first Game RV. */
 uint8_t Bno_Latest(BnoSample_t *out);

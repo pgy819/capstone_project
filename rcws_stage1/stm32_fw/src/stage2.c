@@ -567,6 +567,58 @@ static void say(const char *s)
     (void)HAL_UART_Transmit(&huart2, (const uint8_t *)s, (uint16_t)strlen(s), 100u);
 }
 
+static const char *const k_imu_err[] = { "ok", "I2C peripheral init", "no ACK at 0x4A/0x4B",
+                                         "no 'reset complete' from the hub", "command write failed",
+                                         "no Game RV report" };
+
+/* human-readable Bno_Init result; out must hold ~200 chars */
+static void imu_diag_text(int r, char *out)
+{
+    const BnoDiag_t *d = Bno_Diag();
+    char num[8];
+    strcpy(out, "imu: ");
+    strcat(out, (r <= 0 && r >= -5) ? k_imu_err[-r] : "?");
+    strcat(out, " | SDA ");
+    strcat(out, d->sda_idle ? "hi" : "LOW");
+    strcat(out, " SCL ");
+    strcat(out, d->scl_idle ? "hi" : "LOW");
+    strcat(out, " | INT in reset ");
+    strcat(out, d->int_in_reset ? "hi" : "LOW");
+    strcat(out, ", after reset ");
+    if (d->int_seen) {
+        int k = 0, v = d->int_ms;
+        char t[6];
+        do { t[k++] = (char)('0' + v % 10); v /= 10; } while (v && k < 5);
+        int j = 0;
+        while (k) { num[j++] = t[--k]; }
+        num[j] = 0;
+        strcat(out, "low in ");
+        strcat(out, num);
+        strcat(out, " ms");
+    } else {
+        strcat(out, "NEVER low");
+    }
+    strcat(out, " | ACK 4A ");
+    strcat(out, d->ack_4a ? "yes" : "no");
+    strcat(out, " 4B ");
+    strcat(out, d->ack_4b ? "yes" : "no");
+    strcat(out, "\r\n");
+    if (r != 0) {
+        strcat(out, "      hint: ");
+        if (!d->sda_idle || !d->scl_idle) {
+            strcat(out, "a line is held low: SDA/SCL swapped or shorted, or no pull-up / no 3V3 on the board");
+        } else if (!d->int_in_reset) {
+            strcat(out, "INT low while in reset: INT (D5) not connected to the board's INT pin");
+        } else if (!d->ack_4a && !d->ack_4b) {
+            strcat(out, d->int_seen ? "hub booted but no ACK: SDA(D14)/SCL(D15) swapped, or PS0/PS1 not at GND"
+                                    : "no boot sign: check 3V3/GND, RST (D4), PS0/PS1 at GND");
+        } else {
+            strcat(out, "bus ok, protocol step failed: send this line");
+        }
+        strcat(out, "\r\n");
+    }
+}
+
 void Stage2_Init(void)
 {
     char m[96];
@@ -612,6 +664,11 @@ void Stage2_Init(void)
 
     const int r = Bno_Init();
     g_imu_ok = (r == 0) ? 1u : 0u;
+    {
+        static char d[256];
+        imu_diag_text(r, d);
+        say(d);
+    }
 
     /* console RX (interrupt per byte, priority below everything else) */
     HAL_NVIC_SetPriority(USART2_IRQn, 5, 0);
@@ -713,6 +770,7 @@ static void cmd_help(void)
     vput("Stage 2 console:\r\n"
          " s2 stat                 state, tilt, command, IMU / bus / ISR timing, leg status\r\n"
          " s2 imu [on|off]         raw IMU (chip roll/pitch, quaternion, gyro, age, rate); on = 5 Hz\r\n"
+         " s2 imu init             retry the BNO085 init and print the wiring diagnosis\r\n"
          " s2 level on|off         levelling (off = hold neutral)\r\n"
          " s2 stop | s2 start      ramp to neutral + torque off | recover (goal = present, torque on)\r\n"
          " s2 dirtest 3|4|5        that leg +50 steps for 3 s (levelling off): does the crank TIP go UP?\r\n"
@@ -759,6 +817,18 @@ static void run_command(char *line)
     if (!strcmp(tok[0], "help")) { cmd_help(); return; }
     if (strcmp(tok[0], "s2")) { vput("? 'help'\r\n"); return; }
     if (n == 1 || !strcmp(tok[1], "stat")) { print_stat(); return; }
+    if (!strcmp(tok[1], "imu") && n == 3 && !strcmp(tok[2], "init")) {
+        if (g_state == S2S_RUN) { vput("'s2 level off' first\r\n"); return; }
+        vput("imu re-init (~1.5 s)...\r\n");
+        while (s_tx_head != s_tx_tail) { vcp_pump(); }
+        g_imu_ok = 0u;
+        const int r = Bno_Init();
+        g_imu_ok = (r == 0) ? 1u : 0u;
+        static char d[256];
+        imu_diag_text(r, d);
+        vput(d);
+        return;
+    }
     if (!strcmp(tok[1], "imu")) {
         imu_watch = (n == 3 && !strcmp(tok[2], "on")) ? 1u : 0u;
         imu_watch_last = 0u;
