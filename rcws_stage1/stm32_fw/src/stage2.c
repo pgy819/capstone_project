@@ -1141,6 +1141,7 @@ static void cmd_help(void)
          " s2 dir a b c            directions of ID3 ID4 ID5 (+1 if the tip went up, else -1)\r\n"
          " s2 cal level            1) base on a level table, do not touch (2 s)\r\n"
          " s2 cal tilt             2) hold the handles, ID3 side lifted ~10 deg, still (2 s)\r\n"
+         " s2 cal yaw <deg>        rotate the mount x/y about z (autotune measures this)\r\n"
          " s2 cal tol <dps>        motion limit during capture (default 15 deg/s = hand-held OK; 5 = strict)\r\n"
          " s2 gains kp ki kd       leveller gains\r\n"
          " s2 vmin <V>             low-voltage fault threshold (default 80 % of the supply at boot)\r\n"
@@ -1271,6 +1272,18 @@ static void run_command(char *line)
         if (!ok || v < 0.5f || v > 60.0f) { vput("cal tol 0.5..60 (deg/s)\r\n"); return; }
         cal_tol_dps = v;
         vput("calibration motion limit "); vput_f(v, 1); vput(" deg/s (until reset; default 15, strict 5)\r\n");
+    } else if (!strcmp(tok[1], "cal") && n == 4 && !strcmp(tok[2], "yaw")) {
+        uint8_t ok = 1u;
+        const float d = parse_f(tok[3], &ok);
+        if (!ok || d < -90.0f || d > 90.0f) { vput("cal yaw <deg -90..90>\r\n"); return; }
+        if (!g_mount_ok) { vput("no mount calibration yet\r\n"); return; }
+        S2Mount_t m = g_mount;
+        S2_MountYaw(&m, d * 0.01745329f);
+        tim2_mask(1);
+        g_mount = m;
+        g_ctrl.primed = 0u;               /* the error frame moved: no derivative kick */
+        tim2_mask(0);
+        vput("mount yaw trimmed by "); vput_f(d, 1); vput(" deg ('s2 save' to keep)\r\n");
     } else if (!strcmp(tok[1], "cal") && n == 3) {
         if (!g_imu_ok) { vput("no IMU\r\n"); return; }
         if (g_state == S2S_OFF || g_state == S2S_ESTOP || g_state == S2S_RECOVER) {

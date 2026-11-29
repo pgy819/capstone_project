@@ -224,6 +224,15 @@ def analyse(res):
     m["rise_s"] = max(rises) if rises else None
     m["settled"] = up["settled"] and dn["settled"]
     m["coupling"] = max(abs(v - obase) for v in o) / abs(amp)
+    # direction of the first motion (0.04..0.30 s) vs the commanded one: a fixed angle = frame misalignment
+    r0 = sum(row[0] for row in rows[:pre]) / pre
+    p0 = sum(row[1] for row in rows[:pre]) / pre
+    dr = sum(rows[i][0] - r0 for i in range(pre + 10, pre + 75))
+    dp = sum(rows[i][1] - p0 for i in range(pre + 10, pre + 75))
+    want = 0.0 if ax == 0 else 90.0
+    if amp < 0:
+        want += 180.0
+    m["dir_err"] = (math.degrees(math.atan2(dp, dr)) - want + 180.0) % 360.0 - 180.0
     why = []
     if m["overshoot"] > OVERSHOOT_MAX: why.append("overshoot %.0f%%" % (100 * m["overshoot"]))
     if m["crossings"] > CROSSINGS_MAX: why.append("rings (%d crossings)" % m["crossings"])
@@ -287,8 +296,51 @@ class Tuner:
                 ref = amp if pre <= i < pre + hold else 0.0
                 f.write("%.3f,%.2f,%.2f,%.2f,%.2f,%.2f\n" % (i * DT, ref, *row))
 
+    def direction(self):
+        """mean direction error of a roll and a pitch step at the safe gains"""
+        set_gains(self.link, SAFE)
+        self.link.drain(1.5)
+        d = []
+        for axis in ("r", "p"):
+            res = run_step(self.link, axis, AMP_DEG, HOLD_MS)
+            m = analyse(res)
+            self.n += 1
+            self.save_csv(res, SAFE, axis, AMP_DEG, m)
+            if "dir_err" not in m:
+                raise Abort("alignment step failed (%s)" % m.get("why"))
+            self.say("  align %s+3  dir %+5.1f deg  off-axis %3.0f%%" % (axis, m["dir_err"], 100 * m["coupling"]))
+            d.append(m["dir_err"])
+            self.link.drain(0.8)
+        return sum(d) / len(d)
+
+    def align(self):
+        say = self.say
+        say("0) axis alignment (Ki %.0f)" % SAFE[1])
+        phi = self.direction()
+        total = 0.0
+        for _ in range(3):
+            if abs(phi) < 4.0:
+                break
+            self.link.send("s2 cal yaw %.1f" % phi)
+            if not self.link.wait(lambda s: s.startswith("mount yaw trimmed"), 1.5):
+                raise Abort("'s2 cal yaw' not accepted (old firmware?)")
+            total += phi
+            self.link.drain(1.5)
+            new = self.direction()
+            if abs(new) > abs(phi):              # wrong way round: undo twice
+                self.link.send("s2 cal yaw %.1f" % (-2.0 * phi))
+                self.link.wait(lambda s: s.startswith("mount yaw trimmed"), 1.5)
+                total -= 2.0 * phi
+                self.link.drain(1.5)
+                new = self.direction()
+            phi = new
+        say("   -> mount yaw trim %+.1f deg in total, residual %+.1f deg" % (total, phi))
+        self.yaw_trim = total
+        return total
+
     def run(self):
         say = self.say
+        self.align()
         say("A) Ki sweep (kp = kd = 0)")
         ki_ok, ki_fail = None, None
         for ki in KI_LIST:
@@ -343,8 +395,8 @@ class Tuner:
 def fmt(m):
     if "overshoot" not in m:
         return "FAIL: " + m.get("why", "")
-    s = "os %3.0f%%  settle %.2fs  rings %d  ss %3.0f%%  off-axis %3.0f%%  jit %.3f" % (
-        100 * m["overshoot"], m["settle_s"], m["crossings"], 100 * m["steady"], 100 * m["coupling"], m["jitter"])
+    s = "dir %+5.1f  os %3.0f%%  settle %.2fs  rings %d  ss %3.0f%%  off-axis %3.0f%%  jit %.3f" % (
+        m.get("dir_err", 0.0), 100 * m["overshoot"], m["settle_s"], m["crossings"], 100 * m["steady"], 100 * m["coupling"], m["jitter"])
     return s + ("  ok" if m["pass"] else "  FAIL: " + m["why"])
 
 
@@ -423,6 +475,9 @@ class SimPort:
             self.level = False
             self.state = "NEUTRAL"
             self.emit("[s2] NEUTRAL")
+        elif t[:3] == ["s2", "cal", "yaw"]:
+            self.rot -= math.radians(float(t[3]))
+            self.emit("mount yaw trimmed by %s deg" % t[3])
         elif t[:2] == ["s2", "save"]:
             self.emit("saved")
         elif t[:2] == ["s2", "step"]:
@@ -535,13 +590,16 @@ def main():
                 ok = link.wait(lambda s: s.startswith("saved") or s.startswith("FAILED"), 8.0)
                 say("flash: %s" % ok)
         else:
-            say("RESULT not verified (%s): gains back to %s, nothing saved" % (m["why"], (g0,)))
-            if g0:
-                set_gains(link, g0)
+            say("RESULT not verified (%s): safe gains %s left in RAM, nothing saved" % (m["why"], SAFE))
+            set_gains(link, SAFE)
             rc = 1
         json.dump({"result": result, "history": tuner.history}, open(os.path.join(outdir, "summary.json"), "w"), indent=1)
     except Abort as e:
         say("STOPPED: %s" % e)
+        try:
+            set_gains(link, SAFE)
+        except Exception:  # noqa: BLE001
+            pass
         rc = 1
     except KeyboardInterrupt:
         say("STOPPED by Ctrl-C")

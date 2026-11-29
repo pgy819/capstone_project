@@ -1,0 +1,584 @@
+{
+ "result": {
+  "gains": [
+   0.1,
+   5.6,
+   0.008
+  ],
+  "verify": {
+   "overshoot": 0.10773333333333346,
+   "settle_s": 1.2,
+   "crossings": 1,
+   "steady": 0.09955555555555565,
+   "jitter": 0.006080689921050601,
+   "rise_s": 0.716,
+   "settled": false,
+   "coupling": 0.30273333333333335,
+   "pass": false,
+   "why": "not settled",
+   "score": 2.013244444444445
+  }
+ },
+ "history": [
+  {
+   "gains": [
+    0.0,
+    4.0,
+    0.0
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.04719999999999991,
+   "settle_s": 0.964,
+   "crossings": 0,
+   "steady": 0.0948,
+   "jitter": 0.006610406870351981,
+   "rise_s": 0.812,
+   "settled": true,
+   "coupling": 0.27166666666666667,
+   "pass": true,
+   "why": "",
+   "score": 1.5323999999999998
+  },
+  {
+   "gains": [
+    0.0,
+    4.0,
+    0.0
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.006399999999999961,
+   "settle_s": 0.844,
+   "crossings": 0,
+   "steady": 0.07839999999999997,
+   "jitter": 0.005423261445466406,
+   "rise_s": 0.72,
+   "settled": true,
+   "coupling": 0.25366666666666665,
+   "pass": true,
+   "why": "",
+   "score": 1.2487999999999997
+  },
+  {
+   "gains": [
+    0.0,
+    6.0,
+    0.0
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.024666666666666615,
+   "settle_s": 0.56,
+   "crossings": 0,
+   "steady": 0.035244444444444446,
+   "jitter": 0.0,
+   "rise_s": 0.468,
+   "settled": true,
+   "coupling": 0.33,
+   "pass": true,
+   "why": "",
+   "score": 0.7855555555555556
+  },
+  {
+   "gains": [
+    0.0,
+    6.0,
+    0.0
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.03706666666666658,
+   "settle_s": 0.508,
+   "crossings": 0,
+   "steady": 0.02515555555555548,
+   "jitter": 0.0,
+   "rise_s": 0.404,
+   "settled": true,
+   "coupling": 0.3945333333333334,
+   "pass": true,
+   "why": "",
+   "score": 0.7079111111111106
+  },
+  {
+   "gains": [
+    0.0,
+    8.0,
+    0.0
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.11359999999999992,
+   "settle_s": 0.544,
+   "crossings": 1,
+   "steady": 0.02515555555555552,
+   "jitter": 0.0009166984970282121,
+   "rise_s": 0.28400000000000003,
+   "settled": true,
+   "coupling": 0.45759999999999995,
+   "pass": true,
+   "why": "",
+   "score": 0.9969777777777774
+  },
+  {
+   "gains": [
+    0.0,
+    8.0,
+    0.0
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.12426666666666653,
+   "settle_s": 1.2,
+   "crossings": 1,
+   "steady": 0.11035555555555554,
+   "jitter": 0.005185629788417321,
+   "rise_s": 0.248,
+   "settled": false,
+   "coupling": 0.35999999999999993,
+   "pass": false,
+   "why": "not settled",
+   "score": 2.1003111111111106
+  },
+  {
+   "gains": [
+    0.0,
+    5.6,
+    0.0
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.017400000000000082,
+   "settle_s": 0.604,
+   "crossings": 0,
+   "steady": 0.012320888888888886,
+   "jitter": 0.0027500954910846293,
+   "rise_s": 0.504,
+   "settled": true,
+   "coupling": 0.3517333333333333,
+   "pass": true,
+   "why": "",
+   "score": 0.7004044444444446
+  },
+  {
+   "gains": [
+    0.0,
+    5.6,
+    0.0
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.019999999999999796,
+   "settle_s": 0.608,
+   "crossings": 0,
+   "steady": 0.02324444444444441,
+   "jitter": 0.00129640744710433,
+   "rise_s": 0.504,
+   "settled": true,
+   "coupling": 0.3338666666666667,
+   "pass": true,
+   "why": "",
+   "score": 0.7642222222222217
+  },
+  {
+   "gains": [
+    0.0,
+    5.6,
+    0.002
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.0,
+   "settle_s": 0.612,
+   "crossings": 0,
+   "steady": 0.025288888888888948,
+   "jitter": 0.0030403449605252977,
+   "rise_s": 0.512,
+   "settled": true,
+   "coupling": 0.3444666666666667,
+   "pass": true,
+   "why": "",
+   "score": 0.7384444444444447
+  },
+  {
+   "gains": [
+    0.0,
+    5.6,
+    0.002
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.0325333333333333,
+   "settle_s": 0.592,
+   "crossings": 0,
+   "steady": 0.028133333333333278,
+   "jitter": 0.0024253562503633703,
+   "rise_s": 0.508,
+   "settled": true,
+   "coupling": 0.3112,
+   "pass": true,
+   "why": "",
+   "score": 0.797733333333333
+  },
+  {
+   "gains": [
+    0.0,
+    5.6,
+    0.004
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.016733333333333267,
+   "settle_s": 0.588,
+   "crossings": 0,
+   "steady": 0.007222222222222195,
+   "jitter": 0.004850712500726656,
+   "rise_s": 0.488,
+   "settled": true,
+   "coupling": 0.3572,
+   "pass": true,
+   "why": "",
+   "score": 0.6575777777777775
+  },
+  {
+   "gains": [
+    0.0,
+    5.6,
+    0.004
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.044266666666666454,
+   "settle_s": 0.5720000000000001,
+   "crossings": 0,
+   "steady": 0.024444444444444345,
+   "jitter": 0.0038892223413129322,
+   "rise_s": 0.47600000000000003,
+   "settled": true,
+   "coupling": 0.2952,
+   "pass": true,
+   "why": "",
+   "score": 0.7827555555555548
+  },
+  {
+   "gains": [
+    0.0,
+    5.6,
+    0.008
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.020000000000000018,
+   "settle_s": 0.58,
+   "crossings": 0,
+   "steady": 0.022222222222222258,
+   "jitter": 0.008501112136833938,
+   "rise_s": 0.496,
+   "settled": true,
+   "coupling": 0.3324666666666667,
+   "pass": true,
+   "why": "",
+   "score": 0.7311111111111113
+  },
+  {
+   "gains": [
+    0.0,
+    5.6,
+    0.008
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.030000000000000027,
+   "settle_s": 0.5640000000000001,
+   "crossings": 0,
+   "steady": 0.021422222222222224,
+   "jitter": 0.006080689921050603,
+   "rise_s": 0.46,
+   "settled": true,
+   "coupling": 0.32466666666666666,
+   "pass": true,
+   "why": "",
+   "score": 0.7311111111111113
+  },
+  {
+   "gains": [
+    0.0,
+    5.6,
+    0.012
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.0504,
+   "settle_s": 0.56,
+   "crossings": 1,
+   "steady": 0.03546666666666678,
+   "jitter": 0.013472661394172178,
+   "rise_s": 0.468,
+   "settled": true,
+   "coupling": 0.38306666666666667,
+   "pass": true,
+   "why": "",
+   "score": 0.9381333333333339
+  },
+  {
+   "gains": [
+    0.0,
+    5.6,
+    0.012
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.01873333333333327,
+   "settle_s": 0.592,
+   "crossings": 0,
+   "steady": 0.036511111111111196,
+   "jitter": 0.010532063888331637,
+   "rise_s": 0.504,
+   "settled": true,
+   "coupling": 0.32953333333333334,
+   "pass": true,
+   "why": "",
+   "score": 0.8120222222222224
+  },
+  {
+   "gains": [
+    0.0,
+    5.6,
+    0.008
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.035733333333333395,
+   "settle_s": 0.648,
+   "crossings": 0,
+   "steady": 0.02800000000000009,
+   "jitter": 0.008599394154935148,
+   "rise_s": 0.492,
+   "settled": true,
+   "coupling": 0.4066,
+   "pass": true,
+   "why": "",
+   "score": 0.8594666666666673
+  },
+  {
+   "gains": [
+    0.0,
+    5.6,
+    0.008
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.026066666666666682,
+   "settle_s": 0.6,
+   "crossings": 0,
+   "steady": 0.036600000000000035,
+   "jitter": 0.005650909051581313,
+   "rise_s": 0.516,
+   "settled": true,
+   "coupling": 0.27699999999999997,
+   "pass": true,
+   "why": "",
+   "score": 0.8351333333333335
+  },
+  {
+   "gains": [
+    0.1,
+    5.6,
+    0.008
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.02526666666666677,
+   "settle_s": 0.676,
+   "crossings": 0,
+   "steady": 0.01646666666666666,
+   "jitter": 0.009348527048856073,
+   "rise_s": 0.54,
+   "settled": true,
+   "coupling": 0.37333333333333335,
+   "pass": true,
+   "why": "",
+   "score": 0.8088666666666668
+  },
+  {
+   "gains": [
+    0.1,
+    5.6,
+    0.008
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.006666666666666599,
+   "settle_s": 0.636,
+   "crossings": 0,
+   "steady": 0.02413333333333338,
+   "jitter": 0.006546536707079731,
+   "rise_s": 0.548,
+   "settled": true,
+   "coupling": 0.3041333333333333,
+   "pass": true,
+   "why": "",
+   "score": 0.7700000000000001
+  },
+  {
+   "gains": [
+    0.2,
+    5.6,
+    0.008
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.003266666666666529,
+   "settle_s": 0.68,
+   "crossings": 0,
+   "steady": 0.019799999999999908,
+   "jitter": 0.008696565534786706,
+   "rise_s": 0.596,
+   "settled": true,
+   "coupling": 0.2856,
+   "pass": true,
+   "why": "",
+   "score": 0.7855333333333326
+  },
+  {
+   "gains": [
+    0.2,
+    5.6,
+    0.008
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.0,
+   "settle_s": 0.76,
+   "crossings": 0,
+   "steady": 0.06544444444444444,
+   "jitter": 0.007503500583621184,
+   "rise_s": 0.684,
+   "settled": true,
+   "coupling": 0.28073333333333333,
+   "pass": true,
+   "why": "",
+   "score": 1.087222222222222
+  },
+  {
+   "gains": [
+    0.4,
+    5.6,
+    0.008
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.0,
+   "settle_s": 0.808,
+   "crossings": 0,
+   "steady": 0.07031111111111123,
+   "jitter": 0.012602520756252086,
+   "rise_s": 0.716,
+   "settled": true,
+   "coupling": 0.2902666666666667,
+   "pass": true,
+   "why": "",
+   "score": 1.1595555555555561
+  },
+  {
+   "gains": [
+    0.4,
+    5.6,
+    0.008
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.0,
+   "settle_s": 0.8280000000000001,
+   "crossings": 0,
+   "steady": 0.0744888888888889,
+   "jitter": 0.00912103488157589,
+   "rise_s": 0.728,
+   "settled": true,
+   "coupling": 0.20773333333333333,
+   "pass": true,
+   "why": "",
+   "score": 1.2004444444444444
+  },
+  {
+   "gains": [
+    0.6,
+    5.6,
+    0.008
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.0,
+   "settle_s": 1.004,
+   "crossings": 0,
+   "steady": 0.07202222222222214,
+   "jitter": 0.012502100663824614,
+   "rise_s": 0.776,
+   "settled": true,
+   "coupling": 0.2792666666666666,
+   "pass": true,
+   "why": "",
+   "score": 1.3641111111111108
+  },
+  {
+   "gains": [
+    0.6,
+    5.6,
+    0.008
+   ],
+   "axis": "p",
+   "amp": 3.0,
+   "overshoot": 0.011666666666666492,
+   "settle_s": 0.928,
+   "crossings": 0,
+   "steady": 0.0940666666666666,
+   "jitter": 0.010330667407076392,
+   "rise_s": 0.8280000000000001,
+   "settled": true,
+   "coupling": 0.22333333333333336,
+   "pass": true,
+   "why": "",
+   "score": 1.421666666666666
+  },
+  {
+   "gains": [
+    0.1,
+    5.6,
+    0.008
+   ],
+   "axis": "r",
+   "amp": 3.0,
+   "overshoot": 0.023333333333333206,
+   "settle_s": 0.624,
+   "crossings": 0,
+   "steady": 0.01591111111111112,
+   "jitter": 0.00907485212973032,
+   "rise_s": 0.516,
+   "settled": true,
+   "coupling": 0.35333333333333333,
+   "pass": true,
+   "why": "",
+   "score": 0.750222222222222
+  },
+  {
+   "gains": [
+    0.1,
+    5.6,
+    0.008
+   ],
+   "axis": "r",
+   "amp": -3.0,
+   "overshoot": 0.10773333333333346,
+   "settle_s": 1.2,
+   "crossings": 1,
+   "steady": 0.09955555555555565,
+   "jitter": 0.006080689921050601,
+   "rise_s": 0.716,
+   "settled": false,
+   "coupling": 0.30273333333333335,
+   "pass": false,
+   "why": "not settled",
+   "score": 2.013244444444445
+  }
+ ]
+}

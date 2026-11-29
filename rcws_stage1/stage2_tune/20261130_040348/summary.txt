@@ -1,0 +1,41 @@
+port COM3
+log folder C:\capstone_project\rcws_stage1\stage2_tune\20261130_040348
+BASE MUST STAY STILL. Hand near B1 (ESTOP). Ctrl-C stops.
+gains before: (0.76, 32.0, 0.008)
+A) Ki sweep (kp = kd = 0)
+  kp 0.000 ki   4.0 kd 0.0000  r+3  os   5%  settle 0.96s  rings 0  ss   9%  off-axis  27%  jit 0.007  ok
+  kp 0.000 ki   4.0 kd 0.0000  p+3  os   1%  settle 0.84s  rings 0  ss   8%  off-axis  25%  jit 0.005  ok
+  kp 0.000 ki   6.0 kd 0.0000  r+3  os   2%  settle 0.56s  rings 0  ss   4%  off-axis  33%  jit 0.000  ok
+  kp 0.000 ki   6.0 kd 0.0000  p+3  os   4%  settle 0.51s  rings 0  ss   3%  off-axis  39%  jit 0.000  ok
+  kp 0.000 ki   8.0 kd 0.0000  r+3  os  11%  settle 0.54s  rings 1  ss   3%  off-axis  46%  jit 0.001  ok
+  kp 0.000 ki   8.0 kd 0.0000  p+3  os  12%  settle 1.20s  rings 1  ss  11%  off-axis  36%  jit 0.005  FAIL: not settled
+   -> Ki 5.6 (last stable 6.0, rings at 8)
+B) Kd sweep at Ki 5.6
+  kp 0.000 ki   5.6 kd 0.0000  r+3  os   2%  settle 0.60s  rings 0  ss   1%  off-axis  35%  jit 0.003  ok
+  kp 0.000 ki   5.6 kd 0.0000  p+3  os   2%  settle 0.61s  rings 0  ss   2%  off-axis  33%  jit 0.001  ok
+  kp 0.000 ki   5.6 kd 0.0020  r+3  os   0%  settle 0.61s  rings 0  ss   3%  off-axis  34%  jit 0.003  ok
+  kp 0.000 ki   5.6 kd 0.0020  p+3  os   3%  settle 0.59s  rings 0  ss   3%  off-axis  31%  jit 0.002  ok
+  kp 0.000 ki   5.6 kd 0.0040  r+3  os   2%  settle 0.59s  rings 0  ss   1%  off-axis  36%  jit 0.005  ok
+  kp 0.000 ki   5.6 kd 0.0040  p+3  os   4%  settle 0.57s  rings 0  ss   2%  off-axis  30%  jit 0.004  ok
+  kp 0.000 ki   5.6 kd 0.0080  r+3  os   2%  settle 0.58s  rings 0  ss   2%  off-axis  33%  jit 0.009  ok
+  kp 0.000 ki   5.6 kd 0.0080  p+3  os   3%  settle 0.56s  rings 0  ss   2%  off-axis  32%  jit 0.006  ok
+  kp 0.000 ki   5.6 kd 0.0120  r+3  os   5%  settle 0.56s  rings 1  ss   4%  off-axis  38%  jit 0.013  ok
+  kp 0.000 ki   5.6 kd 0.0120  p+3  os   2%  settle 0.59s  rings 0  ss   4%  off-axis  33%  jit 0.011  ok
+   -> Kd 0.0080
+C) Kp sweep at Ki 5.6 Kd 0.0080
+  kp 0.000 ki   5.6 kd 0.0080  r+3  os   4%  settle 0.65s  rings 0  ss   3%  off-axis  41%  jit 0.009  ok
+  kp 0.000 ki   5.6 kd 0.0080  p+3  os   3%  settle 0.60s  rings 0  ss   4%  off-axis  28%  jit 0.006  ok
+  kp 0.100 ki   5.6 kd 0.0080  r+3  os   3%  settle 0.68s  rings 0  ss   2%  off-axis  37%  jit 0.009  ok
+  kp 0.100 ki   5.6 kd 0.0080  p+3  os   1%  settle 0.64s  rings 0  ss   2%  off-axis  30%  jit 0.007  ok
+  kp 0.200 ki   5.6 kd 0.0080  r+3  os   0%  settle 0.68s  rings 0  ss   2%  off-axis  29%  jit 0.009  ok
+  kp 0.200 ki   5.6 kd 0.0080  p+3  os   0%  settle 0.76s  rings 0  ss   7%  off-axis  28%  jit 0.008  ok
+  kp 0.400 ki   5.6 kd 0.0080  r+3  os   0%  settle 0.81s  rings 0  ss   7%  off-axis  29%  jit 0.013  ok
+  kp 0.400 ki   5.6 kd 0.0080  p+3  os   0%  settle 0.83s  rings 0  ss   7%  off-axis  21%  jit 0.009  ok
+  kp 0.600 ki   5.6 kd 0.0080  r+3  os   0%  settle 1.00s  rings 0  ss   7%  off-axis  28%  jit 0.013  ok
+  kp 0.600 ki   5.6 kd 0.0080  p+3  os   1%  settle 0.93s  rings 0  ss   9%  off-axis  22%  jit 0.010  ok
+   -> Kp 0.100
+D) verify kp 0.100 ki 5.6 kd 0.0080, both axes, both signs
+  kp 0.100 ki   5.6 kd 0.0080  r+3  os   2%  settle 0.62s  rings 0  ss   2%  off-axis  35%  jit 0.009  ok
+  kp 0.100 ki   5.6 kd 0.0080  r-3  os  11%  settle 1.20s  rings 1  ss  10%  off-axis  30%  jit 0.006  FAIL: not settled
+RESULT not verified (not settled): gains back to ((0.76, 32.0, 0.008),), nothing saved
+levelling left OFF (neutral). 's2 level on' to run with the gains above.

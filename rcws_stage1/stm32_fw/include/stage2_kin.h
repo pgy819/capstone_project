@@ -73,6 +73,9 @@ int S2_MountCalibrate(const float q_level[4], const float q_tilt[4], S2Mount_t *
 
 /** 1 if R is orthonormal within tol (guards a flash record). */
 uint8_t S2_MountValid(const S2Mount_t *m, float tol);
+/* rotate the platform x/y axes by yaw [rad] about the platform z (trims a mis-aimed 'cal tilt':
+   tilt components become Rot(-yaw) of the old ones) */
+void S2_MountYaw(S2Mount_t *m, float yaw);
 
 /** Accumulate sign-aligned quaternions; mean = normalised sum. */
 typedef struct {

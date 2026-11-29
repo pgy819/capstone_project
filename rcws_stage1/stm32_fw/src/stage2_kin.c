@@ -209,6 +209,16 @@ int S2_MountCalibrate(const float q_level[4], const float q_tilt[4], S2Mount_t *
     return 0;
 }
 
+void S2_MountYaw(S2Mount_t *m, float yaw)
+{
+    const float c = cosf(yaw), sn = sinf(yaw);
+    for (int i = 0; i < 3; i++) {
+        const float x = m->R[i][0], y = m->R[i][1];
+        m->R[i][0] = c * x + sn * y;
+        m->R[i][1] = -sn * x + c * y;
+    }
+}
+
 uint8_t S2_MountValid(const S2Mount_t *m, float tol)
 {
     for (int i = 0; i < 3; i++) {
