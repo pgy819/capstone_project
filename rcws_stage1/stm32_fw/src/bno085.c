@@ -479,7 +479,9 @@ void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *h)
 
 void Bno_Poll(void)
 {
-    if (s_addr == 0u) {
+    /* A failed re-init clears s_addr (address probe). Once the sensor has worked, keep retrying anyway:
+       returning on s_addr == 0 here stopped the recovery for good after one failed attempt. */
+    if (s_addr == 0u && !s_init_ok) {
         return;
     }
     if (s_hub_reset) {
@@ -507,6 +509,9 @@ void Bno_Poll(void)
             if (r == 0) { s_stats.recoveries++; } else { s_stats.recover_fail++; }
             return;
         }
+    }
+    if (s_addr == 0u) {
+        return;                          /* no working address until the next successful re-init */
     }
     const uint8_t st = s_state;
     if (st != 0u && (DWT->CYCCNT - s_t_start) > 20u * CYC_PER_MS) {
