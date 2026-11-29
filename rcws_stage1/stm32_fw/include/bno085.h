@@ -78,6 +78,10 @@ typedef struct {
 int Bno_Init(void);
 const BnoDiag_t *Bno_Diag(void);
 
+/** I2C clock for the next Bno_Init: 100000 (long / noisy wiring) or 400000 (default). */
+void     Bno_SetI2cSpeed(uint32_t hz);
+uint32_t Bno_I2cSpeed(void);
+
 /** Latest published sample (ISR-safe, copy). Returns 0 until the first Game RV. */
 uint8_t Bno_Latest(BnoSample_t *out);
 

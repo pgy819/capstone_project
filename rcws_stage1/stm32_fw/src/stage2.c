@@ -862,7 +862,10 @@ static void print_stat(void)
     vput("  flags "); vput_i(t_flags);
     vput("\r\n supply at boot V "); vput_f(g_vboot_dv / 10.0f, 1); vput("  low-voltage fault below V "); vput_f(g_vmin_dv / 10.0f, 1);
     vput("\r\n gains kp "); vput_f(g_cfg.kp, 3); vput(" ki "); vput_f(g_cfg.ki, 2); vput(" kd "); vput_f(g_cfg.kd, 4);
-    vput("\r\n imu age ms "); vput_i((int32_t)t_imu_age_ms);
+    vput("\r\n imu ");
+    vput(g_imu_ok ? "ok" : "NOT OK");
+    vput(" i2c kHz "); vput_i((int32_t)(Bno_I2cSpeed() / 1000u));
+    vput(" age ms "); vput_i((int32_t)t_imu_age_ms);
     vput(" grv "); vput_i((int32_t)b->grv); vput(" gyro "); vput_i((int32_t)b->gyro);
     vput(" i2c_err "); vput_i((int32_t)b->i2c_err); vput(" restarts "); vput_i((int32_t)b->restarts);
     vput(" recoveries "); vput_i((int32_t)b->recoveries); vput(" (fail "); vput_i((int32_t)b->recover_fail);
@@ -1019,6 +1022,7 @@ static void cmd_help(void)
          " s2 center 3|4|5         hold that crank horizontal, Stage 2 OFF: present position becomes 2048\r\n"
          " s2 imu [on|off]         raw IMU (chip roll/pitch, quaternion, gyro, age, rate); on = 5 Hz\r\n"
          " s2 imu init             retry the BNO085 init and print the wiring diagnosis\r\n"
+         " s2 i2c 100|400          IMU I2C clock in kHz (100 for long / noisy wiring), then 's2 imu init'\r\n"
          " s2 level on|off         levelling (off = hold neutral)\r\n"
          " s2 stop | s2 start      ramp to neutral + torque off | recover (goal = present, torque on)\r\n"
          " s2 dirtest 3|4|5        that leg +50 steps for 3 s (levelling off): does the crank TIP go UP?\r\n"
@@ -1087,6 +1091,13 @@ static void run_command(char *line)
         const float o = ok ? parse_f(tok[2], &ok) : 0.0f, w = ok ? parse_f(tok[3], &ok) : 0.0f;
         if (!ok || o < 0.0f || o > 253.0f || w < 0.0f || w > 253.0f) { vput("setid <old> <new>\r\n"); return; }
         cmd_setid((uint8_t)o, (uint8_t)w);
+        return;
+    }
+    if (!strcmp(tok[1], "i2c") && n == 3) {
+        const int k = (!strcmp(tok[2], "100")) ? 100 : ((!strcmp(tok[2], "400")) ? 400 : 0);
+        if (!k) { vput("i2c 100|400 (kHz)\r\n"); return; }
+        Bno_SetI2cSpeed((uint32_t)k * 1000u);
+        vput("I2C "); vput_i(k); vput(" kHz on the next 's2 imu init' (until reset)\r\n");
         return;
     }
     if (!strcmp(tok[1], "imu") && n == 3 && !strcmp(tok[2], "init")) {

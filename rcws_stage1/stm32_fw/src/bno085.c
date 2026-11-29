@@ -106,6 +106,7 @@ static uint8_t     s_init_ok = 0u;           /* Bno_Init succeeded once: automat
 static volatile uint16_t s_err_run = 0u;     /* consecutive I2C errors */
 static volatile uint8_t  s_hub_reset = 0u;   /* 'reset complete' seen at run time */
 static uint32_t    s_last_recover_ms = 0u;
+static uint32_t    s_i2c_hz = 400000u;       /* Bno_SetI2cSpeed: 100 kHz for long / noisy wiring */
 
 __attribute__((weak)) void Bno_IdleHook(void)
 {
@@ -234,7 +235,7 @@ static void bus_recover(void)
 static HAL_StatusTypeDef i2c_init(void)
 {
     hi2c1.Instance = S2_IMU_I2C;
-    hi2c1.Init.ClockSpeed = 400000u;
+    hi2c1.Init.ClockSpeed = s_i2c_hz;
     hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
     hi2c1.Init.OwnAddress1 = 0u;
     hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
@@ -548,6 +549,16 @@ uint8_t Bno_Address(void)
 const BnoDiag_t *Bno_Diag(void)
 {
     return &s_diag;
+}
+
+void Bno_SetI2cSpeed(uint32_t hz)
+{
+    s_i2c_hz = (hz <= 100000u) ? 100000u : 400000u;   /* applied by the next Bno_Init */
+}
+
+uint32_t Bno_I2cSpeed(void)
+{
+    return s_i2c_hz;
 }
 
 /* ---- vectors (NVIC priority 4: below TIM2 and the Pi link) ------------------------------------ */
