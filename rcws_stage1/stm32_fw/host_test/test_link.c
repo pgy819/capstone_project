@@ -56,10 +56,19 @@ static void test_roundtrip(void)
     CHECK(b.err_pan == -32768 && b.err_tilt == 32767 && b.rate_pan == a.rate_pan && b.rate_tilt == a.rate_tilt);
     f[7] ^= 1;
     CHECK(!Link_DecodeAim(f, &b));
-    LinkStatus_t s = { 9, 4, 0x05, 626, 3470, 65535, 3 }, t;
+    LinkStatus_t s = { 9, 4, 0x05, 626, 3470, 65535, 3, 0 }, t;
     Link_EncodeStatus(f, &s);
     CHECK(Link_DecodeStatus(f, &t) && t.guard == 4 && t.flags == 5 && t.pan_goal == 626 && t.tilt_goal == 3470 &&
           t.rx_ok == 65535 && t.rx_err == 3);
+    CHECK(t.laser == 0);
+    s.laser = 1;                               /* laser rides in guard bit 7, guard value unchanged */
+    Link_EncodeStatus(f, &s);
+    CHECK(f[4] == (0x80 | 4) && Link_DecodeStatus(f, &t) && t.guard == 4 && t.laser == 1);
+    s.laser = 7; s.guard = 0xFF;               /* any nonzero = on; guard masked to 7 bits */
+    Link_EncodeStatus(f, &s);
+    CHECK(f[4] == 0xFF && Link_DecodeStatus(f, &t) && t.guard == 0x7F && t.laser == 1);
+    s.guard = 4; s.laser = 0;
+    Link_EncodeStatus(f, &s);
     CHECK(!Link_DecodeAim(f, &b));            /* uplink frame is not an AIM frame */
     LinkParser_t p;
     Link_ParserInit(&p, LINK_SYNC1_DOWN);

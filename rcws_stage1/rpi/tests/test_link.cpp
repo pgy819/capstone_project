@@ -85,7 +85,7 @@ TEST(link_pty_roundtrip) {
   CHECK(link.sent() == 50 && link.write_errors() == 0);
 
   // fake STM32 -> Pi: STATUS with a byte of garbage in front
-  LinkStatus_t s{49, 0, LINK_S_OPERATOR_HOLD, 2100, 1990, 50, 0};
+  LinkStatus_t s{49, 0, LINK_S_OPERATOR_HOLD, 2100, 1990, 50, 0, 0};
   uint8_t out[LINK_FRAME_LEN + 1];
   out[0] = 0x13;
   Link_EncodeStatus(out + 1, &s);

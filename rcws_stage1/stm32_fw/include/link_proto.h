@@ -25,6 +25,8 @@
  *    5  flags      u8   bit0 OPERATOR_HOLD (web "manual": brake and hold, overrides FOLLOW/PREDICT)
  *                       bit1 ESTOP_REQ   (software emergency stop: torque off, latched)
  *                       bit2 ESTOP_CLEAR (release a software ESTOP; B1 ESTOP still needs RESET)
+ *                       bit3 LASER_ON    (web laser switch; STM32 drives it only while the link is
+ *                         fresh and no ESTOP is active, laser.h)
  *    6  err_pan    i16  target bearing relative to the camera axis, +right, [1/16 servo count]
  *    8  err_tilt   i16  target elevation relative to the camera axis, +up,  [1/16 servo count]
  *   10  rate_pan   i16  target angular rate, +right [servo count/s]  (feed-forward, U7)
@@ -34,7 +36,8 @@
  *  Uplink STATUS (STM32 -> Pi), 50 Hz:
  *    0  0xAA, 1 0x56, 2 0x81 type STATUS
  *    3  seq_echo   u8   seq of the last valid AIM frame
- *    4  guard      u8   GuardState_t: 0 RUN 1 HOLD 2 TORQUE_OFF 3 RAMP 4 ESTOP
+ *    4  guard      u8   bits 0..6 GuardState_t: 0 RUN 1 HOLD 2 TORQUE_OFF 3 RAMP 4 ESTOP
+ *                       bit7 LASER: laser output actually on (LinkStatus_t.laser)
  *    5  flags      u8   bit0 ESTOP_B1, bit1 COMM_LOST (>0.5 s without AIM), bit2 ESTOP_SW,
  *                       bit3 OPERATOR_HOLD active, bit4 PAN servo answered the boot PING,
  *                       bit5 TILT servo answered, bit6 boot PING done,
@@ -86,6 +89,11 @@ extern "C" {
 #define LINK_F_OPERATOR_HOLD  0x01u
 #define LINK_F_ESTOP_REQ      0x02u
 #define LINK_F_ESTOP_CLEAR    0x04u
+#define LINK_F_LASER_ON       0x08u
+
+/* uplink guard byte */
+#define LINK_G_STATE_MASK     0x7Fu
+#define LINK_G_LASER          0x80u
 
 /* uplink flags */
 #define LINK_S_ESTOP_B1       0x01u
@@ -115,6 +123,7 @@ typedef struct {
     uint16_t tilt_goal;
     uint16_t rx_ok;
     uint16_t rx_err;
+    uint8_t  laser;      /* 1 = laser output on (carried in guard bit 7); last so {..} inits stay valid */
 } LinkStatus_t;
 
 /** Sliding-window frame finder: any byte slip, garbage or truncated frame resynchronises at the

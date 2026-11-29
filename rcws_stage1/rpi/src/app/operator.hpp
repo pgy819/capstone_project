@@ -5,6 +5,10 @@
 //   ESTOP   software emergency stop: every frame carries ESTOP_REQ (STM32: torque off, latched);
 //           released only by an explicit estop_clear, which leaves the operator in MANUAL
 //
+// LASER   web ON/OFF switch (HW-493 on the STM32): LASER_ON rides in every non-ESTOP frame;
+//         E-STOP turns it off and it stays off (switch it on again after clearing). The STM32
+//         also drops it on a stale link or any ESTOP and reports the real pin state back.
+//
 // Jog is dead-man: each web jog message keeps the motion alive for jog_hold_s; a lost
 // connection or a released button stops it. Home runs until the STM32 reports both goals at the
 // centre (or a timeout) and then holds. Pure logic on the caller's clock: unit-tested.
@@ -41,6 +45,7 @@ class Operator {
   // Teach the front pose (only during E-STOP, servos limp, gimbal placed at the front by hand):
   // SET_HOME frames for set_home_s; the STM32 writes the servo mid-position calibration.
   bool set_home(int64_t now);
+  bool set_laser(bool on, int64_t now);            // false (and stays off) while ESTOP
 
   // Frame for this camera frame. `st` = latest STM32 status (nullptr if none).
   LinkAim_t frame(const AimOut& aim, uint8_t seq, double lead_s, int64_t now, const LinkStatusView* st);
@@ -49,12 +54,14 @@ class Operator {
   bool estopped() const { return estop_; }
   bool jogging(int64_t now) const { return now < jog_until_; }
   bool homing() const { return homing_; }
+  bool laser() const { return laser_; }
   const char* activity(int64_t now) const;   // "AUTO", "MANUAL", "JOG", "HOME", "ESTOP"
 
  private:
   OperatorCfg c_;
   OpMode mode_ = OpMode::AUTO;
   bool estop_ = false;
+  bool laser_ = false;
   int64_t clear_until_ = 0;
   int64_t set_home_until_ = 0;
   int64_t jog_until_ = 0;

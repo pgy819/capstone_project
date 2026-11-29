@@ -292,7 +292,11 @@ int main(int argc, char** argv) {
         say = op.set_home(tc) ? "Set home: current pose stored as front (servo centre 2048)"
                               : "Set home rejected: press E-STOP first and place the gimbal at the front by hand";
       }
-      else if (k == "estop") { op.estop(tc); say = "E-STOP (software): servo torque off"; }
+      else if (k == "laser") {
+        const bool on = web::json_str(cmd, "value").value_or("") == "on";
+        say = op.set_laser(on, tc) ? (on ? "Laser: ON" : "Laser: OFF") : "Laser rejected: clear E-STOP first";
+      }
+      else if (k == "estop") { op.estop(tc); say = "E-STOP (software): servo torque off, laser off"; }
       else if (k == "estop_clear") { op.estop_clear(tc); say = "E-STOP cleared: Manual mode, servos ramping back"; }
       else if (k == "class") {
         const std::string nm = web::json_str(cmd, "name").value_or("");
@@ -479,16 +483,18 @@ int main(int argc, char** argv) {
           j += "],\"stopped\":[";
           first = true;
           for (int id : per.board().excluded_ids()) { j += (first ? "" : ",") + std::to_string(id); first = false; }
-          std::snprintf(b, sizeof b, "],\"op\":{\"mode\":\"%s\",\"activity\":\"%s\",\"estop\":%s,\"preferred\":%d,\"jog_dps\":%.0f},",
-                        to_string(op.mode()), op.activity(tw), op.estopped() ? "true" : "false", per.board().preferred(), args.jog_dps);
+          std::snprintf(b, sizeof b, "],\"op\":{\"mode\":\"%s\",\"activity\":\"%s\",\"estop\":%s,\"laser\":%s,\"preferred\":%d,\"jog_dps\":%.0f},",
+                        to_string(op.mode()), op.activity(tw), op.estopped() ? "true" : "false", op.laser() ? "true" : "false",
+                        per.board().preferred(), args.jog_dps);
           j += b;
           if (link.is_open()) {
             const LinkStatusView ls = link.status();
             const bool fresh = ls.valid && tw - ls.t_ns < 300000000LL;
             std::snprintf(b, sizeof b,
-                          "\"link\":{\"open\":true,\"fresh\":%s,\"guard\":\"%s\",\"flags\":%u,\"pan_deg\":%.2f,\"tilt_deg\":%.2f,"
+                          "\"link\":{\"open\":true,\"fresh\":%s,\"guard\":\"%s\",\"laser\":%s,\"flags\":%u,\"pan_deg\":%.2f,\"tilt_deg\":%.2f,"
                           "\"pan_goal\":%u,\"tilt_goal\":%u,\"rx_ok\":%u,\"rx_err\":%u,\"sent\":%llu,\"werr\":%llu,\"crc_err\":%u}}",
-                          fresh ? "true" : "false", ls.valid ? guard_name(ls.s.guard) : "-", unsigned(ls.s.flags),
+                          fresh ? "true" : "false", ls.valid ? guard_name(ls.s.guard) : "-",
+                          (fresh && ls.s.laser) ? "true" : "false", unsigned(ls.s.flags),
                           goal_deg(ls.s.pan_goal, LINK_PAN_HOME), goal_deg(ls.s.tilt_goal, LINK_TILT_HOME), ls.s.pan_goal, ls.s.tilt_goal, ls.s.rx_ok, ls.s.rx_err,
                           (unsigned long long)link.sent(), (unsigned long long)link.write_errors(), ls.crc_err);
             j += b;

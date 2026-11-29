@@ -42,7 +42,8 @@
 
 | 핀 / 자원 | Arduino | 용도 | 소유 |
 |---|---|---|---|
-| PA9 / PA10 | D8 / D2 | USART1 서보 버스 1 Mbps, TX DMA2_Stream7 Ch4 | Stage 1 (Stage 2 ID 3·4·5도 여기 공유, B단계) |
+| PA9 | D8 | USART1 TX 서보 버스 1 Mbps, TX DMA2_Stream7 Ch4 | Stage 1 (Stage 2 ID 3·4·5도 여기 공유, B단계) |
+| **PA10** | **D2** | **추적 빌드: HW-493 레이저 S핀(푸시풀 출력, High=ON) — 버스는 TX 전용(서보 읽기 없음).** sysid·rcws5 빌드: USART1 RX (레이저를 빼고 어댑터 RX선 연결 필요) | Stage 1 (`laser.h`) |
 | PC6 / PC7 | — (Morpho) | USART6 Pi 링크 115200, DMA2_Stream1/6 Ch5 | Stage 1 |
 | PA2 / PA3 | D1 / D0 | USART2 ST-LINK VCP | Stage 1 |
 | PA4 | A2 | 버스 방향(자동 방향 어댑터라 무해) | Stage 1 |

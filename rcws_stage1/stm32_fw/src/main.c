@@ -9,6 +9,7 @@
  *           (Pi 5 link, packet v2: link_proto.h)
  *  USART2 : PA2/PA3  115200 8N1 (ST-LINK VCP, boot banner only)
  *  PA4    : half-duplex direction (harmless with the auto-direction adapter), PA5: LD2 status LED
+ *  PA10   : (tracking build) HW-493 laser on D2 instead of USART1_RX, bus TX-only (laser.h)
  *  PC13   : B1 — held at boot: servo ID commissioning; pressed while running: EMERGENCY STOP
  *           (torque off, latched until the black RESET button)
  *  TIM2   : 500 Hz (PSC 83, ARR 1999) -> PD servo loop inside TIM2_IRQHandler
@@ -23,6 +24,7 @@
 #include "protocol.h"
 #include "feetech_sts.h"
 #include "servo_guard.h"
+#include "laser.h"
 #include <string.h>
 #ifdef RCWS_SYSID
 #include "sysid.h"
@@ -132,6 +134,7 @@ static volatile uint16_t     g_tilt_goal_u16 = LINK_TILT_HOME;
 static uint8_t               g_ping_flags = 0u;             /* LINK_S_*_PING_OK | LINK_S_PING_DONE */
 static volatile uint8_t      g_home_set = 0u;               /* LINK_S_HOME_SET: SET_HOME written */
 static uint8_t               calib_step = 0u;               /* TIM2: 0 idle, 1 pan, 2 tilt, 3 done */
+static volatile uint8_t      g_laser_on = 0u;               /* laser pin state, written by TIM2 */
 #endif
 
 /* ------------------------------------------------------------------------- */
@@ -150,8 +153,9 @@ static void Servo_ControlStep(void);
 static void Led_Task(void);
 static void Estop_Task(void);
 static void Status_Task(void);
-static size_t put_str(char *b, size_t n, const char *s);
-static size_t put_u16(char *b, size_t n, uint16_t v);
+/* unused when the boot self-check is compiled out (laser on PA10, laser.h) */
+static size_t put_str(char *b, size_t n, const char *s) __attribute__((unused));
+static size_t put_u16(char *b, size_t n, uint16_t v) __attribute__((unused));
 #endif
 void Error_Handler(void);
 
@@ -193,6 +197,7 @@ int main(void)
     /* PC13 held at boot -> rename servo ID 1 -> 2 = Pan (blocking, before TIM2 starts). */
     Commissioning_CheckAndRun();
 
+#if RCWS_BUS_HAS_RX
     /* Self-check: does each ID answer? (reported in every uplink STATUS, shown on the web page) */
     {
         uint16_t p0 = 0u, t0 = 0u;
@@ -223,6 +228,15 @@ int main(void)
             }
         }
     }
+#else
+    {
+        /* D2 = PA10 drives the laser (laser.h): no bus reads. PING_DONE stays 0 (web: "unknown");
+           the goal starts at home and the first BOOT_SLOW_TICKS move there at STS_RAMP_SPEED. */
+        static const char m[] = "servo self-check skipped: D2 (USART1 RX) is the laser, bus is TX-only. "
+                                "First 5 s: slow move to home\r\n";
+        (void)HAL_UART_Transmit(&huart2, (const uint8_t *)m, (uint16_t)(sizeof(m) - 1u), 50u);
+    }
+#endif
 
     lim_pan  = Guard_Limits(PAN_MIN, PAN_MAX, V_MAX_DPS, A_MAX_DPS2, A_BRAKE_DPS2);
     lim_tilt = Guard_Limits(TILT_MIN, TILT_MAX, V_MAX_DPS, A_MAX_DPS2, A_BRAKE_DPS2);
@@ -304,6 +318,16 @@ static void Servo_ControlStep(void)
                                          (uint8_t)(g_estop | g_estop_sw));
     g_servo_state = st;
     g_comm_lost = (watchdog > COMM_WATCHDOG_LIMIT) ? 1u : 0u;
+
+#ifdef RCWS_LASER
+    /* Laser: web ON/OFF only. Forced off on any ESTOP and when the link is stale (Pi gone / web
+       closed must not leave it on). Rewritten every tick: one BSRR store, self-healing. */
+    {
+        const uint8_t laser = (fresh && (flags & LINK_F_LASER_ON) && !g_estop && !g_estop_sw) ? 1u : 0u;
+        Laser_Write(laser);
+        g_laser_on = laser;
+    }
+#endif
 
     if (st != GUARD_RUN) {
         d_ex_lpf = 0.0f;
@@ -425,6 +449,7 @@ static void Estop_Task(void)
             t_low = now ? now : 1u;
         } else if ((now - t_low) >= ESTOP_DEBOUNCE_MS) {
             g_estop = 1u;              /* latched until reset */
+            Laser_Write(0u);
         }
     }
     if (g_estop && !reported) {
@@ -471,6 +496,7 @@ static void Status_Task(void)
     s.tilt_goal = g_tilt_goal_u16;
     s.rx_ok     = (uint16_t)g_proto_ok_count;
     s.rx_err    = (uint16_t)g_proto_err_count;
+    s.laser     = g_laser_on;
     Protocol_SendStatus(&s);
 }
 
@@ -579,6 +605,7 @@ static void MX_GPIO_Init(void)
     GPIO_InitTypeDef g = {0};
 
     __HAL_RCC_GPIOA_CLK_ENABLE();
+    __HAL_RCC_GPIOB_CLK_ENABLE();      /* laser.h may move the laser to PB10 */
     __HAL_RCC_GPIOC_CLK_ENABLE();
 
     HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4 | GPIO_PIN_5, GPIO_PIN_RESET);
@@ -589,6 +616,16 @@ static void MX_GPIO_Init(void)
     g.Pull  = GPIO_NOPULL;
     g.Speed = GPIO_SPEED_FREQ_HIGH;
     HAL_GPIO_Init(GPIOA, &g);
+
+#ifdef RCWS_LASER
+    /* Laser off, push-pull output (laser.h). Configured before USART1: PA10 is never AF7 here. */
+    Laser_Write(0u);
+    g.Pin   = LASER_PIN;
+    g.Mode  = GPIO_MODE_OUTPUT_PP;
+    g.Pull  = GPIO_NOPULL;
+    g.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(LASER_PORT, &g);
+#endif
 
     /* PC13 B1 (external pull-up on Nucleo; internal pull-up as backup) */
     g.Pin   = GPIO_PIN_13;
@@ -617,7 +654,11 @@ static void MX_USART1_UART_Init(void)
     huart1.Init.WordLength   = UART_WORDLENGTH_8B;
     huart1.Init.StopBits     = UART_STOPBITS_1;
     huart1.Init.Parity       = UART_PARITY_NONE;
+#if RCWS_BUS_HAS_RX
     huart1.Init.Mode         = UART_MODE_TX_RX;
+#else
+    huart1.Init.Mode         = UART_MODE_TX;        /* PA10 = laser (laser.h) */
+#endif
     huart1.Init.HwFlowCtl    = UART_HWCONTROL_NONE;
     huart1.Init.OverSampling = UART_OVERSAMPLING_16;
     if (HAL_UART_Init(&huart1) != HAL_OK) {
@@ -691,10 +732,10 @@ void HAL_UART_MspInit(UART_HandleTypeDef *huart)
     g.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
 
     if (huart->Instance == USART1) {
-        /* servo bus: PA9 TX / PA10 RX */
+        /* servo bus: PA9 TX / PA10 RX (PA9 only when PA10 is the laser, laser.h) */
         __HAL_RCC_USART1_CLK_ENABLE();
         __HAL_RCC_GPIOA_CLK_ENABLE();
-        g.Pin       = GPIO_PIN_9 | GPIO_PIN_10;
+        g.Pin       = STS_BUS_PINS;
         g.Alternate = GPIO_AF7_USART1;
         HAL_GPIO_Init(GPIOA, &g);
 
@@ -857,6 +898,7 @@ __attribute__((naked)) void HardFault_Handler(void)
 void HardFault_Handler(void)
 {
     __disable_irq();
+    Laser_Write(0u);
     while (1) {
     }
 }
@@ -866,6 +908,7 @@ void HardFault_Handler(void)
 void Error_Handler(void)
 {
     __disable_irq();
+    Laser_Write(0u);
     while (1) {
         /* Fast LD2 blink (busy-wait; SysTick disabled) */
         HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);

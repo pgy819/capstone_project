@@ -41,6 +41,7 @@ void Operator::home(int64_t now) {
 void Operator::estop(int64_t now) {
   (void)now;
   estop_ = true;
+  laser_ = false;
   mode_ = OpMode::MANUAL;
   homing_ = false;
   jog_until_ = 0;
@@ -57,6 +58,13 @@ void Operator::estop_clear(int64_t now) {
 bool Operator::set_home(int64_t now) {
   if (!estop_) return false;
   set_home_until_ = now + ns(c_.set_home_s);
+  return true;
+}
+
+bool Operator::set_laser(bool on, int64_t now) {
+  (void)now;
+  if (estop_ && on) return false;
+  laser_ = on;
   return true;
 }
 
@@ -77,7 +85,7 @@ LinkAim_t Operator::frame(const AimOut& aim, uint8_t seq, double lead_s, int64_t
     if (now < set_home_until_) f.mode = LINK_MODE_SET_HOME;
     return f;
   }
-  const uint8_t clr = now < clear_until_ ? LINK_F_ESTOP_CLEAR : 0;
+  const uint8_t clr = uint8_t((now < clear_until_ ? LINK_F_ESTOP_CLEAR : 0) | (laser_ ? LINK_F_LASER_ON : 0));
   if (mode_ == OpMode::AUTO) {
     f = make_link_aim(aim, seq, clr, lead_s);
     return f;

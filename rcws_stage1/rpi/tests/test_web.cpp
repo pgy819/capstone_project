@@ -108,6 +108,21 @@ TEST(web_operator_modes) {
   CHECK(!op.set_home(t));                                                      // refused outside E-STOP
   CHECK(op.set_mode(OpMode::AUTO, t));
   CHECK(op.frame(a, 11, 0, t + 700 * kMs, nullptr).mode == LINK_MODE_FOLLOW);
+  // laser: manual switch, carried in AUTO and MANUAL frames, dropped (and kept off) by E-STOP
+  CHECK(!(op.frame(a, 12, 0, t + 700 * kMs, nullptr).flags & LINK_F_LASER_ON));
+  CHECK(op.set_laser(true, t) && op.laser());
+  f = op.frame(a, 13, 0, t + 700 * kMs, nullptr);
+  CHECK(f.mode == LINK_MODE_FOLLOW && (f.flags & LINK_F_LASER_ON) && !(f.flags & LINK_F_OPERATOR_HOLD));
+  CHECK(op.set_mode(OpMode::MANUAL, t));
+  f = op.frame(a, 14, 0, t + 700 * kMs, nullptr);
+  CHECK((f.flags & LINK_F_LASER_ON) && (f.flags & LINK_F_OPERATOR_HOLD));
+  op.estop(t);
+  f = op.frame(a, 15, 0, t + 700 * kMs, nullptr);
+  CHECK(!(f.flags & LINK_F_LASER_ON) && !op.laser());
+  CHECK(!op.set_laser(true, t) && !op.laser());                                // refused in E-STOP
+  CHECK(op.set_laser(false, t));
+  op.estop_clear(t);
+  CHECK(!(op.frame(a, 16, 0, t + 100 * kMs, nullptr).flags & LINK_F_LASER_ON)); // stays off after clear
 }
 
 TEST(web_stop_and_select_target) {

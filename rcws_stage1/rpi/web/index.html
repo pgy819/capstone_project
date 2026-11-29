@@ -31,6 +31,9 @@ header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 650; letter-spacing
 #estop { background: var(--bad); border: 2px solid #ff8a8d; color: #fff; font-weight: 800; padding: 9px 18px;
   letter-spacing: .5px; }
 #estop.clear { background: #3a2023; border-color: var(--bad); }
+#laser { font-weight: 700; padding: 9px 14px; }
+#laser.armed { background: #5a4a12; border-color: var(--warn); color: #fff; }
+#laser.lit { background: #c0392b; border-color: #ff8a8d; color: #fff; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--gap); padding: var(--gap); max-width: 1500px; margin: 0 auto; }
 @media (max-width: 980px) { main { grid-template-columns: 1fr; padding: 8px; } }
 .col { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
@@ -95,6 +98,7 @@ small.note { color: var(--muted); font-size: 12px; }
   <span class="chip" id="c-guard">STM32 -</span>
   <span class="chip" id="c-fps">- fps</span>
   <span class="spacer"></span>
+  <button id="laser" title="Laser ON/OFF (Shortcut: L). Off on E-STOP and when the STM32 link drops.">LASER OFF</button>
   <button id="estop" title="Software E-STOP: disables servo torque (Shortcut: Space)">E-STOP</button>
 </header>
 
@@ -293,6 +297,12 @@ function onStatus(s) {
   if (s.op.estop) { e.textContent = "CLEAR E-STOP"; e.classList.add("clear"); }
   else { e.textContent = "E-STOP"; e.classList.remove("clear"); }
   $("set-home").disabled = !s.op.estop;
+  // laser: armed = switch on (Pi), lit = STM32 reports the pin high
+  const lz = $("laser"), lit = !!(L.open && L.laser);
+  lz.textContent = lit ? "LASER ON" : s.op.laser ? "LASER ON (waiting STM32)" : "LASER OFF";
+  lz.classList.toggle("lit", lit);
+  lz.classList.toggle("armed", !!s.op.laser && !lit);
+  lz.disabled = !!s.op.estop;
   // target
   $("t-state").textContent = STATE_EN[s.state] || s.state;
   $("t-id").textContent = s.lock >= 0 ? "#" + s.lock : "-";
@@ -410,6 +420,7 @@ $("estop").onclick = () => {
   if (st && st.op.estop) { if (confirm("Clear E-STOP? Mode returns to Manual and servos will ramp torque back slowly.")) send({ cmd: "estop_clear" }); }
   else send({ cmd: "estop" });
 };
+$("laser").onclick = () => send({ cmd: "laser", value: st && st.op.laser ? "off" : "on" });
 document.querySelectorAll("#cls button").forEach((b) => b.onclick = () => send({ cmd: "class", name: b.dataset.c }));
 document.querySelectorAll("#mode button").forEach((b) => b.onclick = () => send({ cmd: "mode", value: b.dataset.m }));
 $("set-home").onclick = () => {
@@ -433,6 +444,7 @@ const held = new Set();
 window.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT") return;
   if (e.code === "Space") { e.preventDefault(); if (!e.repeat) $("estop").click(); return; }
+  if (e.code === "KeyL" && !e.repeat && !$("laser").disabled) { $("laser").click(); return; }
   if (!KEYS[e.key]) return;
   e.preventDefault(); held.add(e.key);
   const v = [0, 0]; held.forEach((k) => { v[0] += KEYS[k][0]; v[1] += KEYS[k][1]; });

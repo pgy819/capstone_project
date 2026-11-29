@@ -60,7 +60,7 @@ void Link_EncodeStatus(uint8_t out[LINK_FRAME_LEN], const LinkStatus_t *s)
     out[1] = LINK_SYNC1_UP;
     out[2] = LINK_TYPE_STATUS;
     out[3] = s->seq_echo;
-    out[4] = s->guard;
+    out[4] = (uint8_t)((s->guard & LINK_G_STATE_MASK) | (s->laser ? LINK_G_LASER : 0u));
     out[5] = s->flags;
     put16(&out[6], s->pan_goal);
     put16(&out[8], s->tilt_goal);
@@ -93,7 +93,8 @@ int Link_DecodeStatus(const uint8_t f[LINK_FRAME_LEN], LinkStatus_t *s)
         return 0;
     }
     s->seq_echo  = f[3];
-    s->guard     = f[4];
+    s->guard     = (uint8_t)(f[4] & LINK_G_STATE_MASK);
+    s->laser     = (uint8_t)((f[4] & LINK_G_LASER) ? 1u : 0u);
     s->flags     = f[5];
     s->pan_goal  = get16(&f[6]);
     s->tilt_goal = get16(&f[8]);
