@@ -48,6 +48,9 @@ void Stage2_Tick(uint8_t estop);
 /** Thread loop: IMU watchdog, console, calibration capture, telemetry, flash save. */
 void Stage2_Poll(void);
 
+/** HardFault entry (frame = stacked registers): records PC/LR/CFSR in SRAM, blinks LD2, resets. */
+void Stage2_HardFault(const uint32_t *frame);
+
 /** Duration of the whole TIM2 handler in CPU cycles (for "s2 stat"). */
 void Stage2_IsrCycles(uint32_t cycles);
 

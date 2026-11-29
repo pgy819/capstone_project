@@ -105,6 +105,8 @@ static float     g_guess[3];
 static LegStatus_t g_leg[3];
 static uint8_t   g_rr, g_read_fail;
 static uint8_t   g_was_estop;
+static volatile uint8_t g_fault_id;     /* leg that tripped a status fault, 0 = none */
+static LegStatus_t g_fault_leg;
 static uint16_t  g_dirtest_ticks;
 static uint8_t   g_dirtest_leg = 0xFFu;
 
@@ -295,6 +297,43 @@ static int save_record(void)
 }
 
 /* ---------------------------------------------------------------------------------------------- */
+/* crash / hang record: a fixed SRAM block far from .data/.bss (~7 KB) and from the stack top       */
+/* (0x20018000 growing down); reset does not clear SRAM, so the next boot can print it.            */
+/* ---------------------------------------------------------------------------------------------- */
+#define S2_CRASH_ADDR   0x20010000u
+#define S2_CRASH_MAGIC  0x43524153u     /* "CRAS" */
+typedef struct {
+    uint32_t magic, kind;               /* kind 1 = HardFault, 2 = thread loop stuck */
+    uint32_t pc, lr, cfsr, hfsr, bfar, where, state, tick;
+} S2Crash_t;
+#define S2_CRASH ((volatile S2Crash_t *)S2_CRASH_ADDR)
+
+static volatile uint8_t  g_where;       /* thread-loop checkpoint (Stage2_Poll steps) */
+static volatile uint32_t g_thread_hb;   /* thread-loop heartbeat */
+
+void Stage2_HardFault(const uint32_t *frame)
+{
+    S2_CRASH->kind = 1u;
+    S2_CRASH->pc = frame[6];
+    S2_CRASH->lr = frame[5];
+    S2_CRASH->cfsr = SCB->CFSR;
+    S2_CRASH->hfsr = SCB->HFSR;
+    S2_CRASH->bfar = SCB->BFAR;
+    S2_CRASH->where = g_where;
+    S2_CRASH->state = 0u;
+    S2_CRASH->tick = 0u;
+    S2_CRASH->magic = S2_CRASH_MAGIC;
+    /* fast LD2 blink ~2 s (no HAL: interrupts may be dead), then reset: the next boot prints the record
+       and Stage 2 restarts from the present positions */
+    for (uint32_t k = 0u; k < 40u; k++) {
+        GPIOA->ODR ^= GPIO_PIN_5;
+        for (volatile uint32_t i = 0u; i < 400000u; i++) {
+        }
+    }
+    NVIC_SystemReset();
+}
+
+/* ---------------------------------------------------------------------------------------------- */
 /* TIM2 part                                                                                       */
 /* ---------------------------------------------------------------------------------------------- */
 static void set_state(S2State_t s)
@@ -369,12 +408,17 @@ static void handle_status(void)
     if (!torque_states(g_state)) {
         return;
     }
+    const uint8_t f_before = g_fault;
     if (L->status || L->err)            { fault(F_ERRBITS); }
     else if (L->volt_dv < g_vmin_dv)      { fault(F_VOLT); }
     else if (L->temp >= S2_TEMP_MAX_C)    { fault(F_TEMP); }
     L->over_load = (uint8_t)((L->load > S2_LOAD_MAX_PERMIL || L->load < -S2_LOAD_MAX_PERMIL) ? L->over_load + 1u : 0u);
     if (L->over_load >= 3u) {
         fault(F_LOAD);
+    }
+    if (f_before == F_NONE && g_fault != F_NONE && g_fault_id == 0u) {
+        g_fault_leg = *L;                /* keep the exact reading that tripped */
+        g_fault_id = id;
     }
 }
 
@@ -431,8 +475,22 @@ static void level_step(void)
 void Stage2_Tick(uint8_t estop)
 {
     static const float neutral[3] = { S2_NEUTRAL, S2_NEUTRAL, S2_NEUTRAL };
+    static uint32_t hb_seen, hb_still;
     g_tick++;
     g_ticks_in_state++;
+
+    /* thread-loop watchdog: no Stage2_Poll for 2 s -> record where it stopped (printed after a reset) */
+    if (g_thread_hb != hb_seen) {
+        hb_seen = g_thread_hb;
+        hb_still = 0u;
+    } else if (++hb_still == 1000u && S2_CRASH->magic != S2_CRASH_MAGIC) {
+        S2_CRASH->kind = 2u;
+        S2_CRASH->where = g_where;
+        S2_CRASH->state = (uint32_t)g_state;
+        S2_CRASH->tick = g_tick;
+        S2_CRASH->pc = S2_CRASH->lr = S2_CRASH->cfsr = S2_CRASH->hfsr = S2_CRASH->bfar = 0u;
+        S2_CRASH->magic = S2_CRASH_MAGIC;
+    }
 
     if (!g_legs_ok) {
         return;                           /* legs never answered: Stage 2 stays off the bus */
@@ -473,6 +531,7 @@ void Stage2_Tick(uint8_t estop)
         if (req_start) {
             req_start = 0u;
             g_fault = F_NONE;
+            g_fault_id = 0u;
             for (int i = 0; i < 3; i++) { g_leg[i].fresh = 0u; }
             set_state(S2S_RECOVER);
         }
@@ -709,6 +768,26 @@ void Stage2_Init(void)
             g_goal[i] = (float)pos[i];
         }
         g_state = S2S_RAMP_IN;
+    }
+
+    if (S2_CRASH->magic == S2_CRASH_MAGIC) {
+        static const char hx[] = "0123456789ABCDEF";
+        char t[200];
+        const uint32_t v[5] = { S2_CRASH->pc, S2_CRASH->lr, S2_CRASH->cfsr, S2_CRASH->hfsr, S2_CRASH->bfar };
+        static const char *const nm[5] = { " PC=0x", " LR=0x", " CFSR=0x", " HFSR=0x", " BFAR=0x" };
+        strcpy(t, S2_CRASH->kind == 1u ? "PREVIOUS RUN: HardFault" : "PREVIOUS RUN: thread loop stuck > 2 s");
+        for (int k = 0; k < 5 && S2_CRASH->kind == 1u; k++) {
+            char h[9];
+            for (int j = 0; j < 8; j++) { h[j] = hx[(v[k] >> (28 - 4 * j)) & 15u]; }
+            h[8] = 0;
+            strcat(t, nm[k]);
+            strcat(t, h);
+        }
+        strcat(t, " where=");
+        { char w[2] = { (char)('0' + (S2_CRASH->where % 10u)), 0 }; strcat(t, w); }
+        strcat(t, " (send this line)\r\n");
+        say(t);
+        S2_CRASH->magic = 0u;
     }
 
     const int r = Bno_Init();
@@ -1189,7 +1268,10 @@ static void cal_poll(void)
 
 void Stage2_Poll(void)
 {
+    g_thread_hb++;
+    g_where = 1u;
     Bno_Poll();
+    g_where = 2u;
 
     while (s_rx_tail != s_rx_head) {
         const char c = (char)s_rx_ring[s_rx_tail];
@@ -1198,7 +1280,9 @@ void Stage2_Poll(void)
             if (s_line_n) {
                 s_line[s_line_n] = 0;
                 vput("\r\n");
+                g_where = 3u;
                 run_command(s_line);
+                g_where = 2u;
                 s_line_n = 0u;
             }
         } else if (c == 0x08 || c == 0x7F) {
@@ -1211,7 +1295,9 @@ void Stage2_Poll(void)
         (void)HAL_UART_Receive_IT(&huart2, &s_rx_byte, 1u);   /* re-arm after an error */
     }
 
+    g_where = 4u;
     cal_poll();
+    g_where = 5u;
 
     if (imu_watch && (HAL_GetTick() - imu_watch_last) >= 200u) {
         print_imu();
@@ -1248,8 +1334,17 @@ void Stage2_Poll(void)
         last_fault = g_fault;
         vput("[s2] "); vput(k_state_name[g_state]);
         if (g_fault) { vput(" fault: "); vput(k_fault_name[g_fault]); }
+        if (g_fault && g_fault_id) {
+            const LegStatus_t *L = &g_fault_leg;
+            vput(" | ID"); vput_i(g_fault_id); vput(" pos "); vput_i(L->pos); vput(" load% "); vput_f(L->load / 10.0f, 1);
+            vput(" V "); vput_f(L->volt_dv / 10.0f, 1); vput(" C "); vput_i(L->temp);
+            vput(" st 0x"); { const char hx[] = "0123456789ABCDEF"; char h[3] = { hx[L->status >> 4], hx[L->status & 15u], 0 }; vput(h); }
+            vput(" err 0x"); { const char hx[] = "0123456789ABCDEF"; char h[3] = { hx[L->err >> 4], hx[L->err & 15u], 0 }; vput(h); }
+        }
         vput("\r\n");
     }
+    g_where = 6u;
     vcp_pump();
+    g_where = 0u;                        /* back in main(): Protocol_Poll / Estop / Status / Led */
 }
 #endif /* RCWS_STAGE2 && !RCWS_HOST_TEST && !RCWS_SYSID */

@@ -842,12 +842,25 @@ void USART6_IRQHandler(void)
     HAL_UART_IRQHandler(&huart6);
 }
 
+#ifdef RCWS_STAGE2
+/* stacked frame (MSP or PSP) -> Stage2_HardFault: record PC/LR/CFSR, then reset (stage2.c) */
+__attribute__((naked)) void HardFault_Handler(void)
+{
+    __asm volatile(
+        "tst lr, #4      \n"
+        "ite eq          \n"
+        "mrseq r0, msp   \n"
+        "mrsne r0, psp   \n"
+        "b Stage2_HardFault \n");
+}
+#else
 void HardFault_Handler(void)
 {
     __disable_irq();
     while (1) {
     }
 }
+#endif
 
 /* ========================================================================= */
 void Error_Handler(void)
