@@ -64,6 +64,10 @@ typedef struct {
     uint16_t int_ms;        /* time from reset release to INT low */
     uint8_t  ack_4a, ack_4b;
     uint16_t pkts, read_err;
+    uint8_t  reset_seen;    /* 'reset complete' (channel 1, 0x01) recognised */
+    uint8_t  hdr_n;         /* first packets seen during init: channel, continuation, length, first byte */
+    uint8_t  hdr_ch[8], hdr_cont[8], hdr_b0[8];
+    uint16_t hdr_len[8];
 } BnoDiag_t;
 
 /** Blocking init (thread mode); may be called again to retry. Returns 0 ok, <0 error:

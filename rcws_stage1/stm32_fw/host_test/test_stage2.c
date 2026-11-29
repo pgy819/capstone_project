@@ -1,6 +1,6 @@
 /*
  * Host tests for Stage 2 math (stage2_kin.c) and the generic STS builders/parser.
- *   cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c -lm -o test_stage2 && ./test_stage2
+ *   cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c ../src/bno085.c -lm -o test_stage2 && ./test_stage2
  * Golden IK values: s2_golden.h, generated from mechanical/stage2_v08_src/s2_kin.py (scipy fsolve).
  */
 #include <math.h>
@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bno085.h"
 #include "feetech_sts.h"
 #include "stage2_kin.h"
 #include "s2_golden.h"
@@ -278,6 +279,35 @@ static void test_sts_generic(void)
     CHECK(STS_ParseReadReply(rx, n, 3, STS_ADDR_PRESENT_POS, 2, out, &err) == 1 && out[0] == 0x10 && out[1] == 0x08);
 }
 
+static void test_bno_parse(void)
+{
+    /* channel 3 packet as returned by the second (full) read: continuation bit set in the header */
+    uint8_t p[4 + 5 + 12 + 10] = { 0 };
+    const uint16_t len = sizeof(p);
+    p[0] = (uint8_t)len; p[1] = (uint8_t)(0x80u | (len >> 8)); p[2] = BNO_CH_REPORTS; p[3] = 7;
+    p[4] = 0xFB;                                              /* base timestamp */
+    uint8_t *g = &p[9];
+    g[0] = BNO_ID_GAME_RV;
+    const int16_t qi = 8192, qj = -4096, qk = 0, qr = 14189;  /* Q14 */
+    g[4] = (uint8_t)qi; g[5] = (uint8_t)(qi >> 8); g[6] = (uint8_t)qj; g[7] = (uint8_t)((uint16_t)qj >> 8);
+    g[8] = (uint8_t)qk; g[9] = (uint8_t)(qk >> 8); g[10] = (uint8_t)qr; g[11] = (uint8_t)(qr >> 8);
+    uint8_t *w = &p[21];
+    w[0] = BNO_ID_GYRO_CAL;
+    const int16_t gx = 256, gy = -512, gz = 0;               /* Q9: 0.5, -1.0, 0 rad/s */
+    w[4] = (uint8_t)gx; w[5] = (uint8_t)(gx >> 8); w[6] = (uint8_t)gy; w[7] = (uint8_t)((uint16_t)gy >> 8);
+    w[8] = 0; w[9] = (uint8_t)(gz >> 8);
+    BnoParse_t r;
+    memset(&r, 0, sizeof(r));
+    CHECK(Bno_ParsePacket(p, (uint16_t)sizeof(p), &r) == 3u);
+    CHECK(fabsf(r.q[0] - 14189.0f / 16384.0f) < 1e-6f && fabsf(r.q[1] - 0.5f) < 1e-6f && fabsf(r.q[2] + 0.25f) < 1e-6f);
+    CHECK(fabsf(r.gyro[0] - 0.5f) < 1e-6f && fabsf(r.gyro[1] + 1.0f) < 1e-6f);
+    p[2] = 0;                                                  /* advertisement channel: ignored */
+    CHECK(Bno_ParsePacket(p, (uint16_t)sizeof(p), &r) == 0u);
+    uint8_t c[21];
+    CHECK(Bno_BuildSetFeature(c, 5, BNO_ID_GAME_RV, 5000) == 21 && c[0] == 21 && c[2] == BNO_CH_CONTROL && c[4] == 0xFD &&
+          c[5] == BNO_ID_GAME_RV && c[9] == 0x88 && c[10] == 0x13);
+}
+
 int main(void)
 {
     test_ik_golden();
@@ -286,6 +316,7 @@ int main(void)
     test_ctrl();
     test_closed_loop();
     test_sts_generic();
+    test_bno_parse();
     printf(fails ? "test_stage2: %d FAILED\n" : "test_stage2: all passed\n", fails);
     return fails ? 1 : 0;
 }

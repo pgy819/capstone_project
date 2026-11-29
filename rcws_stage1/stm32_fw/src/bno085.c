@@ -13,8 +13,11 @@ static int16_t s16(const uint8_t *p)
 uint8_t Bno_ParsePacket(const uint8_t *pkt, uint16_t n, BnoParse_t *p)
 {
     uint8_t got = 0u;
-    if (n < 5u || (pkt[1] & 0x80u) != 0u || pkt[2] != BNO_CH_REPORTS) {
-        return 0u;                       /* too short, continuation, or not an input-report channel */
+    /* The continuation bit is NOT a reason to drop: reading the 4-byte header first turns the rest of
+       every packet into a "continuation", so the second (full) read always carries bit 15. Oversized
+       packets (start-up advertisement) only use channel 0, which is not parsed. */
+    if (n < 5u || pkt[2] != BNO_CH_REPORTS) {
+        return 0u;                       /* too short or not an input-report channel */
     }
     uint16_t len = (uint16_t)(((uint16_t)pkt[0] | ((uint16_t)pkt[1] << 8)) & 0x7FFFu);
     if (len < n) {
@@ -135,8 +138,7 @@ static void handle_packet(const uint8_t *pkt, uint16_t n)
 {
     s_stats.packets++;
     if (pkt[1] & 0x80u) {
-        s_stats.cont_skipped++;
-        return;
+        s_stats.cont_skipped++;          /* counted only (expected after a header-only read) */
     }
     const uint8_t got = Bno_ParsePacket(pkt, n, &s_parse);
     if (got & 2u) { s_stats.gyro++; }
@@ -319,7 +321,14 @@ int Bno_Init(void)
                 s_diag.read_err++;
             } else if (n > 4u) {
                 s_diag.pkts++;
-                if (s_buf[2] == 1u && s_buf[4] == 0x01u && (s_buf[1] & 0x80u) == 0u) {
+                if (s_diag.hdr_n < 8u) {
+                    const uint8_t k = s_diag.hdr_n++;
+                    s_diag.hdr_ch[k] = s_buf[2];
+                    s_diag.hdr_cont[k] = (uint8_t)((s_buf[1] & 0x80u) ? 1u : 0u);
+                    s_diag.hdr_len[k] = (uint16_t)(((uint16_t)s_buf[0] | ((uint16_t)s_buf[1] << 8)) & 0x7FFFu);
+                    s_diag.hdr_b0[k] = s_buf[4];
+                }
+                if (s_buf[2] == 1u && s_buf[4] == 0x01u) {
                     reset_seen = 1u;
                 }
                 t_last = HAL_GetTick();
@@ -328,9 +337,11 @@ int Bno_Init(void)
             break;
         }
     }
-    if (!reset_seen) {
-        return -3;
+    s_diag.reset_seen = reset_seen;
+    if (!reset_seen && s_diag.pkts == 0u) {
+        return -3;                       /* nothing at all came out of the hub */
     }
+    /* packets arrived but no recognised 'reset complete': go on, the first Game RV decides */
 
     s_diag.step = 5u;
     uint8_t cmd[21];

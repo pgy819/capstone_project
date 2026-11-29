@@ -34,7 +34,7 @@ pio device monitor -b 115200      # ST-LINK VCP 콘솔: help
 - 소프트웨어 ESTOP 해제 → 현재 위치를 읽고 RECOVER (B1은 RESET까지 유지)
 
 ## 시험
-- 호스트: `cd host_test && cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c -lm -o test_stage2 && ./test_stage2`
+- 호스트: `cd host_test && cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c ../src/bno085.c -lm -o test_stage2 && ./test_stage2`
   - IK: s2_kin 기준값(`s2_golden.h`, 183자세) 대비 최대 0.00002°, 직전 해 시작 시 뉴턴 1회
   - 장착 보정 50회 무작위(뒤집힌 장착 + 오차) 복원, 폐루프 8°/−5° 계단 → 잔여 0.14°(데드밴드)
   - 버스 빌더: 2대 결과가 Stage 1 빌더와 바이트 동일, 에코·노이즈·체크섬 처리

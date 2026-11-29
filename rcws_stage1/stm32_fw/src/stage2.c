@@ -568,10 +568,20 @@ static void say(const char *s)
 }
 
 static const char *const k_imu_err[] = { "ok", "I2C peripheral init", "no ACK at 0x4A/0x4B",
-                                         "no 'reset complete' from the hub", "command write failed",
+                                         "no packet from the hub after reset", "command write failed",
                                          "no Game RV report" };
 
-/* human-readable Bno_Init result; out must hold ~200 chars */
+static void cat_u(char *out, uint32_t v)
+{
+    char t[11], o[11];
+    int k = 0, j = 0;
+    do { t[k++] = (char)('0' + v % 10u); v /= 10u; } while (v && k < 10);
+    while (k) { o[j++] = t[--k]; }
+    o[j] = 0;
+    strcat(out, o);
+}
+
+/* human-readable Bno_Init result; out must hold ~360 chars */
 static void imu_diag_text(int r, char *out)
 {
     const BnoDiag_t *d = Bno_Diag();
@@ -602,6 +612,19 @@ static void imu_diag_text(int r, char *out)
     strcat(out, d->ack_4a ? "yes" : "no");
     strcat(out, " 4B ");
     strcat(out, d->ack_4b ? "yes" : "no");
+    strcat(out, "\r\n      init pkts ");
+    cat_u(out, d->pkts);
+    strcat(out, " read_err ");
+    cat_u(out, d->read_err);
+    strcat(out, d->reset_seen ? " reset_msg yes |" : " reset_msg NO |");
+    for (uint8_t k = 0u; k < d->hdr_n && k < 6u; k++) {
+        strcat(out, " ch");
+        cat_u(out, d->hdr_ch[k]);
+        strcat(out, d->hdr_cont[k] ? "c/" : "/");
+        cat_u(out, d->hdr_len[k]);
+        strcat(out, "/");
+        cat_u(out, d->hdr_b0[k]);
+    }
     strcat(out, "\r\n");
     if (r != 0) {
         strcat(out, "      hint: ");
@@ -665,7 +688,7 @@ void Stage2_Init(void)
     const int r = Bno_Init();
     g_imu_ok = (r == 0) ? 1u : 0u;
     {
-        static char d[256];
+        static char d[400];
         imu_diag_text(r, d);
         say(d);
     }
@@ -824,7 +847,7 @@ static void run_command(char *line)
         g_imu_ok = 0u;
         const int r = Bno_Init();
         g_imu_ok = (r == 0) ? 1u : 0u;
-        static char d[256];
+        static char d[400];
         imu_diag_text(r, d);
         vput(d);
         return;
