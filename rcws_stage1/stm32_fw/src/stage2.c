@@ -1295,6 +1295,21 @@ void Stage2_Poll(void)
         (void)HAL_UART_Receive_IT(&huart2, &s_rx_byte, 1u);   /* re-arm after an error */
     }
 
+    /* IMU missing (failed at boot, e.g. a loose contact or a slow power-up): retry every 3 s */
+    {
+        static uint32_t imu_retry_last = 0u;
+        if (!g_imu_ok && g_state != S2S_RUN && (HAL_GetTick() - imu_retry_last) >= 3000u) {
+            imu_retry_last = HAL_GetTick();
+            g_where = 7u;
+            const int r = Bno_Init();
+            if (r == 0) {
+                g_imu_ok = 1u;
+                vput("[s2] imu: ok after retry (0x");
+                vput(Bno_Address() == 0x4Bu ? "4B" : "4A");
+                vput(")\r\n");
+            }
+        }
+    }
     g_where = 4u;
     cal_poll();
     g_where = 5u;
