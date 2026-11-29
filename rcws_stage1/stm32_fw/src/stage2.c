@@ -305,6 +305,7 @@ static int save_record(void)
 typedef struct {
     uint32_t magic, kind;               /* kind 1 = HardFault, 2 = thread loop stuck */
     uint32_t pc, lr, cfsr, hfsr, bfar, where, state, tick;
+    uint32_t act2;                      /* kind 2: NVIC->IABR[2] (IRQ 64..95: USART6, DMA2_S6/S7) */
 } S2Crash_t;
 #define S2_CRASH ((volatile S2Crash_t *)S2_CRASH_ADDR)
 
@@ -493,7 +494,11 @@ void Stage2_Tick(uint8_t estop)
         S2_CRASH->tick = g_tick;
         S2_CRASH->pc = Bno_Diag()->step;           /* kind 2: pc = Bno_Init step, lr = IMU storms */
         S2_CRASH->lr = Bno_Stats()->storms;
-        S2_CRASH->cfsr = S2_CRASH->hfsr = S2_CRASH->bfar = 0u;
+        /* which interrupts were active (preempted by TIM2) / pending: names the one starving the thread */
+        S2_CRASH->cfsr = NVIC->IABR[0];
+        S2_CRASH->hfsr = NVIC->IABR[1];
+        S2_CRASH->bfar = (NVIC->ISPR[0] & 0xFFFFu) | (NVIC->ISPR[1] << 16);
+        S2_CRASH->act2 = NVIC->IABR[2];
         S2_CRASH->magic = S2_CRASH_MAGIC;
     }
 
@@ -777,7 +782,7 @@ void Stage2_Init(void)
 
     if (S2_CRASH->magic == S2_CRASH_MAGIC) {
         static const char hx[] = "0123456789ABCDEF";
-        char t[200];
+        char t[260];
         const uint32_t v[5] = { S2_CRASH->pc, S2_CRASH->lr, S2_CRASH->cfsr, S2_CRASH->hfsr, S2_CRASH->bfar };
         static const char *const nm[5] = { " PC=0x", " LR=0x", " CFSR=0x", " HFSR=0x", " BFAR=0x" };
         strcpy(t, S2_CRASH->kind == 1u ? "PREVIOUS RUN: HardFault" : "PREVIOUS RUN: thread loop stuck > 5 s");
@@ -786,6 +791,29 @@ void Stage2_Init(void)
             x[10] = (char)('0' + (S2_CRASH->pc % 10u));
             x[19] = (char)('0' + (S2_CRASH->lr > 9u ? 9u : S2_CRASH->lr));
             strcat(t, x);
+            /* active IRQ numbers (IABR) and pending ones (ISPR, low 16 bits of each word) */
+            const uint32_t act[3] = { S2_CRASH->cfsr, S2_CRASH->hfsr, S2_CRASH->act2 };
+            strcat(t, " active=");
+            uint8_t any = 0u;
+            for (int w = 0; w < 3; w++) {
+                for (int b = 0; b < 32; b++) {
+                    if (act[w] & (1u << b)) {
+                        char nn[4];
+                        const int irq = w * 32 + b;
+                        nn[0] = (char)('0' + irq / 10); nn[1] = (char)('0' + irq % 10); nn[2] = ','; nn[3] = 0;
+                        strcat(t, nn);
+                        any = 1u;
+                    }
+                }
+            }
+            if (!any) { strcat(t, "none"); }
+            {
+                static const char hx2[] = "0123456789ABCDEF";
+                char h[13] = " pend=0x";
+                const uint32_t pv = S2_CRASH->bfar;
+                h[8] = hx2[(pv >> 12) & 15u]; h[9] = hx2[(pv >> 8) & 15u]; h[10] = hx2[(pv >> 4) & 15u]; h[11] = hx2[pv & 15u]; h[12] = 0;
+                strcat(t, h);
+            }
         }
         for (int k = 0; k < 5 && S2_CRASH->kind == 1u; k++) {
             char h[9];
