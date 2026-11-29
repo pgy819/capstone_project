@@ -42,7 +42,8 @@ extern UART_HandleTypeDef huart2;
 #define S2_DIRTEST_STEPS     50
 #define S2_DIRTEST_TICKS     1500u        /* 3 s */
 #define S2_CAL_MS            2000u
-#define S2_CAL_GYRO_MAX_DPS  5.0f         /* default limit on the MEAN rate during a capture; 's2 cal tol <dps>' */
+#define S2_CAL_GYRO_MAX_DPS  15.0f        /* default limit on the MEAN rate during a capture (hand-held capture is
+                                             fine: 400 samples are averaged); 's2 cal tol 5' for a strict mounted one */
 #define S2_CAL_OVER_PCT      10u          /* and at most 10 % of the samples above the limit (spikes are fine) */
 
 #define DEFAULT_KP           0.76f        /* reference gains [VERIFY: re-tune on this mechanism] */
@@ -945,7 +946,7 @@ static void cmd_help(void)
          " s2 dir a b c            directions of ID3 ID4 ID5 (+1 if the tip went up, else -1)\r\n"
          " s2 cal level            1) base on a level table, do not touch (2 s)\r\n"
          " s2 cal tilt             2) hold the handles, ID3 side lifted ~10 deg, still (2 s)\r\n"
-         " s2 cal tol <dps>        motion limit during capture (default 5 deg/s; e.g. 15 for a hand-held test)\r\n"
+         " s2 cal tol <dps>        motion limit during capture (default 15 deg/s = hand-held OK; 5 = strict)\r\n"
          " s2 gains kp ki kd       leveller gains\r\n"
          " s2 vmin <V>             low-voltage fault threshold (default 80 % of the supply at boot)\r\n"
          " s2 save                 store mount/dir/gains in flash (servos hold ~2 s)\r\n"
@@ -1065,7 +1066,7 @@ static void run_command(char *line)
         const float v = parse_f(tok[3], &ok);
         if (!ok || v < 0.5f || v > 60.0f) { vput("cal tol 0.5..60 (deg/s)\r\n"); return; }
         cal_tol_dps = v;
-        vput("calibration motion limit "); vput_f(v, 1); vput(" deg/s (until reset; mounted calibration: keep 5)\r\n");
+        vput("calibration motion limit "); vput_f(v, 1); vput(" deg/s (until reset; default 15, strict 5)\r\n");
     } else if (!strcmp(tok[1], "cal") && n == 3) {
         if (!g_imu_ok) { vput("no IMU\r\n"); return; }
         if (g_state == S2S_OFF || g_state == S2S_ESTOP || g_state == S2S_RECOVER) {
