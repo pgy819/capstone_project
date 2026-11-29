@@ -541,12 +541,77 @@ def find_port():
     return None
 
 
+def record(link, secs, outdir, say):
+    """RUN with the stored gains, 100 Hz 's2 log fast' for secs seconds -> record.csv + a per-second summary"""
+    rows = []
+    try:
+        link.send("")
+        link.drain(0.5)
+        state, level, g = stat(link)
+        say("state %s level %s gains %s" % (state, level, g))
+        if state == "OFF":
+            link.send("s2 start")
+            link.wait(lambda s: s.startswith("[s2] NEUTRAL"), 8.0)
+        if state != "RUN":
+            link.send("s2 level on")
+            if not link.wait(lambda s: s.startswith("[s2] RUN"), 6.0):
+                raise Abort("did not reach RUN")
+        link.drain(1.0)
+        say(">>> RECORDING %.0f s: shake the base hard for ~3 s, then hold it still <<<" % secs)
+        link.send("s2 log fast")
+        t_end = time.time() + secs
+        last_say = 0
+        for s in link.lines(secs):
+            v = s.split(",")
+            if len(v) == 10 and v[0].isdigit():
+                try:
+                    rows.append([int(v[0])] + [float(x) for x in v[1:5]] + [int(x) for x in v[5:10]])
+                except ValueError:
+                    pass
+            left = int(t_end - time.time())
+            if left != last_say and left % 5 == 0:
+                last_say = left
+                say("  %2d s left" % left)
+    except Abort as e:
+        say("STOPPED: %s" % e)
+    finally:
+        link.send("s2 log off")
+        link.drain(0.3)
+        link.send("s2 level off")
+        link.drain(0.3)
+    fn = os.path.join(outdir, "record.csv")
+    with open(fn, "w") as f:
+        f.write("ms,roll,pitch,u_r,u_p,s3,s4,s5,imu_age,flags\n")
+        for r in rows:
+            f.write(",".join(str(x) for x in r) + "\n")
+    say("%d samples -> %s" % (len(rows), fn))
+    if rows:
+        t0 = rows[0][0]
+        say(" sec | tilt rms deg | tilt max | u max | flags")
+        sec = 0
+        while True:
+            w = [r for r in rows if sec * 1000 <= r[0] - t0 < (sec + 1) * 1000]
+            if not w:
+                break
+            tr = math.sqrt(sum(r[1] ** 2 + r[2] ** 2 for r in w) / len(w))
+            tm = max(math.hypot(r[1], r[2]) for r in w)
+            um = max(math.hypot(r[3], r[4]) for r in w)
+            fl = 0
+            for r in w:
+                fl |= r[9]
+            say(" %3d | %6.2f | %6.2f | %6.2f | %d" % (sec, tr, tm, um, fl))
+            sec += 1
+    say("levelling left OFF. 's2 level on' to run again.")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port")
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "stage2_tune"))
     ap.add_argument("--no-save", action="store_true", help="do not 's2 save' the result")
     ap.add_argument("--check", action="store_true", help="only measure the current gains (no sweep)")
+    ap.add_argument("--record", type=float, default=0.0, help="record N s of 100 Hz telemetry in RUN (current gains)")
     ap.add_argument("--sim", action="store_true")
     ap.add_argument("--sim-rotate", type=float, default=0.0, help="sim: axis error in deg")
     a = ap.parse_args()
@@ -581,6 +646,8 @@ def main():
 
     link = Link(port, logf)
     say("log folder " + outdir)
+    if a.record > 0:
+        return record(link, a.record, outdir, say)
     say("BASE MUST STAY STILL. Hand near B1 (ESTOP). Ctrl-C stops.")
     rc = 0
     result = None

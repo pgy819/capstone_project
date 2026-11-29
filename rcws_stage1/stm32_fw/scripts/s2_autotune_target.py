@@ -19,3 +19,10 @@ env.AddCustomTarget(  # noqa: F821
     title="S2 step check",
     description="Step response of the current gains, both axes (no save)",
 )
+env.AddCustomTarget(  # noqa: F821
+    name="s2record",
+    dependencies=None,
+    actions=['"$PYTHONEXE" "%s" --record 30' % tool],
+    title="S2 record 30 s",
+    description="Levelling on with the stored gains, 100 Hz telemetry for 30 s (shake test)",
+)

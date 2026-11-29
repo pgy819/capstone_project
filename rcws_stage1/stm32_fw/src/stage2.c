@@ -953,6 +953,7 @@ static uint8_t  log_on;
 static float    trim_sum[2];             /* 's2 trim' total since boot [deg], display only */
 static uint32_t g_save_quiet_ms;         /* time of the last 's2 save' (IMU recovery after it is not reported) */
 static uint32_t log_last;
+static uint32_t log_ms = 50u;
 
 static void tim2_mask(uint8_t on)
 {
@@ -1150,7 +1151,7 @@ static void cmd_help(void)
          " s2 vmin <V>             low-voltage fault threshold (default 80 % of the supply at boot)\r\n"
          " s2 save                 store mount/dir/gains in flash (servos hold ~2 s)\r\n"
          " s2 step r|p <deg> [ms]  step test in RUN: reference 0 -> deg -> 0, prints a 250 Hz CSV (autotune)\r\n"
-         " s2 log on|off           20 Hz CSV: ms,roll,pitch,u_r,u_p,s3,s4,s5,imu_age,flags\r\n");
+         " s2 log on|fast|off      20 Hz (fast = 100 Hz) CSV: ms,roll,pitch,u_r,u_p,s3,s4,s5,imu_age,flags\r\n");
 }
 
 static float parse_f(const char *s, uint8_t *ok)
@@ -1383,6 +1384,8 @@ static void run_command(char *line)
         tim2_mask(0);
     } else if (!strcmp(tok[1], "log") && n == 3) {
         log_on = !strcmp(tok[2], "on") ? 1u : 0u;
+        log_ms = 50u;
+        if (!strcmp(tok[2], "fast")) { log_on = 1u; log_ms = 10u; }   /* 100 Hz for the recorder */
     } else {
         vput("? 'help'\r\n");
     }
@@ -1548,7 +1551,7 @@ void Stage2_Poll(void)
         print_imu();
     }
 
-    if (log_on && (HAL_GetTick() - log_last) >= 50u) {
+    if (log_on && (HAL_GetTick() - log_last) >= log_ms) {
         log_last = HAL_GetTick();
         vput_i((int32_t)log_last); vput(",");
         vput_f(t_tilt[0] * 57.29578f, 3); vput(","); vput_f(t_tilt[1] * 57.29578f, 3); vput(",");
