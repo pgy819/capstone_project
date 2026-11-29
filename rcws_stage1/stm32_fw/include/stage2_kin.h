@@ -76,6 +76,9 @@ uint8_t S2_MountValid(const S2Mount_t *m, float tol);
 /* rotate the platform x/y axes by yaw [rad] about the platform z (trims a mis-aimed 'cal tilt':
    tilt components become Rot(-yaw) of the old ones) */
 void S2_MountYaw(S2Mount_t *m, float yaw);
+/* tilt the platform reference: afterwards the leveller holds the platform turned by +droll about x
+   and +dpitch about y relative to where it held it before [rad] */
+void S2_MountTrim(S2Mount_t *m, float droll, float dpitch);
 
 /** Accumulate sign-aligned quaternions; mean = normalised sum. */
 typedef struct {

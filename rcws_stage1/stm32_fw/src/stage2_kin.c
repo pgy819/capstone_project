@@ -219,6 +219,22 @@ void S2_MountYaw(S2Mount_t *m, float yaw)
     }
 }
 
+void S2_MountTrim(S2Mount_t *m, float droll, float dpitch)
+{
+    /* new platform axes = old axes turned by Rx(-droll) Ry(-dpitch): the frame the leveller zeroes
+       is tipped the other way, so the platform ends up tipped by +droll / +dpitch */
+    const float cr = cosf(-droll), sr = sinf(-droll), cp = cosf(-dpitch), sp = sinf(-dpitch);
+    const float T[3][3] = { { cp, 0.0f, sp },
+                            { sr * sp, cr, -sr * cp },
+                            { -cr * sp, sr, cr * cp } };       /* Rx(-droll) * Ry(-dpitch) */
+    for (int i = 0; i < 3; i++) {
+        const float a0 = m->R[i][0], a1 = m->R[i][1], a2 = m->R[i][2];
+        for (int j = 0; j < 3; j++) {
+            m->R[i][j] = a0 * T[0][j] + a1 * T[1][j] + a2 * T[2][j];
+        }
+    }
+}
+
 uint8_t S2_MountValid(const S2Mount_t *m, float tol)
 {
     for (int i = 0; i < 3; i++) {

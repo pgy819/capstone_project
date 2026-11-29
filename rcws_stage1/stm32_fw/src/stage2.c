@@ -950,6 +950,7 @@ static S2QuatAcc_t cal_acc;
 static float    cal_q_level[4];
 static uint8_t  cal_have_level;
 static uint8_t  log_on;
+static float    trim_sum[2];             /* 's2 trim' total since boot [deg], display only */
 static uint32_t g_save_quiet_ms;         /* time of the last 's2 save' (IMU recovery after it is not reported) */
 static uint32_t log_last;
 
@@ -1141,6 +1142,8 @@ static void cmd_help(void)
          " s2 dir a b c            directions of ID3 ID4 ID5 (+1 if the tip went up, else -1)\r\n"
          " s2 cal level            1) base on a level table, do not touch (2 s)\r\n"
          " s2 cal tilt             2) hold the handles, ID3 side lifted ~10 deg, still (2 s)\r\n"
+         " s2 trim id 3|4|5 <deg>  in RUN: raise (+) / lower (-) that leg's side of the level reference\r\n"
+         " s2 trim <roll> <pitch>  same, in platform roll/pitch [deg]\r\n"
          " s2 cal yaw <deg>        rotate the mount x/y about z (autotune measures this)\r\n"
          " s2 cal tol <dps>        motion limit during capture (default 15 deg/s = hand-held OK; 5 = strict)\r\n"
          " s2 gains kp ki kd       leveller gains\r\n"
@@ -1272,6 +1275,36 @@ static void run_command(char *line)
         if (!ok || v < 0.5f || v > 60.0f) { vput("cal tol 0.5..60 (deg/s)\r\n"); return; }
         cal_tol_dps = v;
         vput("calibration motion limit "); vput_f(v, 1); vput(" deg/s (until reset; default 15, strict 5)\r\n");
+    } else if (!strcmp(tok[1], "trim") && (n == 4 || n == 5)) {
+        /* s2 trim <roll> <pitch>    |    s2 trim id <3|4|5> <deg>  (+ raises that leg's side) */
+        uint8_t ok = 1u;
+        float dr, dp;
+        if (n == 5 && !strcmp(tok[2], "id")) {
+            const int id = tok[3][0] - '0';
+            const float d = parse_f(tok[4], &ok);
+            if (id < 3 || id > 5 || tok[3][1] || !ok || d < -5.0f || d > 5.0f) { vput("trim id 3|4|5 <deg -5..5>\r\n"); return; }
+            static const float bx[3] = { 0.0f, -0.8660254f, 0.8660254f }, by[3] = { 1.0f, -0.5f, -0.5f };
+            dr = d * by[id - 3];          /* raising the side at (bx, by): turn about (by, -bx) */
+            dp = -d * bx[id - 3];
+        } else if (n == 4) {
+            dr = parse_f(tok[2], &ok);
+            dp = parse_f(tok[3], &ok);
+            if (!ok || dr < -5.0f || dr > 5.0f || dp < -5.0f || dp > 5.0f) { vput("trim <roll> <pitch> (deg, -5..5)\r\n"); return; }
+        } else {
+            vput("trim <roll> <pitch> | trim id 3|4|5 <deg>\r\n");
+            return;
+        }
+        if (!g_mount_ok) { vput("no mount calibration yet\r\n"); return; }
+        S2Mount_t m = g_mount;
+        S2_MountTrim(&m, dr * 0.01745329f, dp * 0.01745329f);
+        tim2_mask(1);
+        g_mount = m;
+        g_ctrl.primed = 0u;
+        tim2_mask(0);
+        trim_sum[0] += dr;
+        trim_sum[1] += dp;
+        vput("level reference moved by roll "); vput_f(dr, 2); vput(" pitch "); vput_f(dp, 2);
+        vput(" deg (since boot "); vput_f(trim_sum[0], 2); vput(" "); vput_f(trim_sum[1], 2); vput("). 's2 save' to keep\r\n");
     } else if (!strcmp(tok[1], "cal") && n == 4 && !strcmp(tok[2], "yaw")) {
         uint8_t ok = 1u;
         const float d = parse_f(tok[3], &ok);
