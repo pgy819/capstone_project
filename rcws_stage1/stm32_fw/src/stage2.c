@@ -384,7 +384,8 @@ static void level_step(void)
         fault(F_IMU);
         return;
     }
-    const uint32_t age_ms = (DWT->CYCCNT - s.t_cyc) / (SystemCoreClock / 1000u);
+    const int32_t dcyc = (int32_t)(DWT->CYCCNT - s.t_cyc);    /* copy taken first; TIM2 outranks the IMU IRQ */
+    const uint32_t age_ms = (dcyc > 0) ? (uint32_t)dcyc / (SystemCoreClock / 1000u) : 0u;
     t_imu_age_ms = age_ms;
     if (age_ms > S2_IMU_FAULT_MS) {
         fault(F_IMU);
@@ -809,7 +810,8 @@ static void print_imu(void)
     float R[3][3];
     S2_QuatToR(s.q, R);
     const float sp = (R[2][0] > 1.0f) ? 1.0f : ((R[2][0] < -1.0f) ? -1.0f : R[2][0]);
-    const float age = (float)(DWT->CYCCNT - s.t_cyc) / (float)(SystemCoreClock / 1000u);
+    const int32_t dcyc = (int32_t)(DWT->CYCCNT - s.t_cyc);    /* s copied before "now": >= 0 */
+    const float age = (float)(dcyc > 0 ? dcyc : 0) / (float)(SystemCoreClock / 1000u);
     const BnoStats_t *b = Bno_Stats();
     const uint32_t now = HAL_GetTick();
     vput("imu chip roll "); vput_f(atan2f(R[2][1], R[2][2]) * 57.29578f, 2);

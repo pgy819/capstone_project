@@ -487,7 +487,15 @@ void Bno_Poll(void)
     }
     if (s_init_ok) {
         const uint32_t now = HAL_GetTick();
-        const uint32_t age_ms = s_have ? (DWT->CYCCNT - s_pub[s_pub_idx].t_cyc) / CYC_PER_MS : 0xFFFFFFFFu;
+        uint32_t age_ms = 0xFFFFFFFFu;
+        if (s_have) {
+            /* sample time FIRST, then "now": the INT/DMA callback (priority 4) can publish a newer sample
+               between the two reads; read the other way round the difference goes negative (~51 s) */
+            const uint32_t t_s = s_pub[s_pub_idx].t_cyc;
+            __DMB();
+            const int32_t d = (int32_t)(DWT->CYCCNT - t_s);
+            age_ms = (d > 0) ? (uint32_t)d / CYC_PER_MS : 0u;
+        }
         const uint8_t reason = (s_err_run >= 20u) ? 1u : ((age_ms > 100u) ? 2u : 0u);
         if (reason && (now - s_last_recover_ms) >= 1000u) {
             s_last_recover_ms = now;
