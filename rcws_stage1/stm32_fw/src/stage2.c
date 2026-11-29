@@ -788,10 +788,79 @@ static void print_imu(void)
     imu_watch_grv = b->grv;
 }
 
+/* ---- bus commissioning (thread mode, TIM2 masked: the 500 Hz frames stop for a few ms) ---------- */
+static uint8_t bus_pause(void)
+{
+    HAL_NVIC_DisableIRQ(TIM2_IRQn);
+    const uint32_t t0 = HAL_GetTick();
+    while (STS_HUART.gState != HAL_UART_STATE_READY) {      /* let the last DMA frame finish */
+        if ((HAL_GetTick() - t0) > 20u) {
+            HAL_NVIC_EnableIRQ(TIM2_IRQn);
+            return 0u;
+        }
+    }
+    (void)HAL_UART_AbortReceive(&STS_HUART);
+    return 1u;
+}
+
+static void cmd_scan(void)
+{
+    if (!bus_pause()) { vput("bus busy\r\n"); return; }
+    uint8_t found = 0u;
+    vput("scan ID 0..20:");
+    for (uint8_t id = 0u; id <= 20u; id++) {
+        uint8_t d[2];
+        if (STS_ReadBlocking(id, STS_ADDR_PRESENT_POS, 2u, d)) {
+            vput(" ID"); vput_i(id); vput("(pos "); vput_i((int32_t)(d[0] | (d[1] << 8))); vput(")");
+            found++;
+        }
+    }
+    HAL_NVIC_EnableIRQ(TIM2_IRQn);
+    vput(found ? "\r\n" : " none\r\n");
+    vput("note: several servos with the SAME ID answer on top of each other -> missing or garbled here\r\n");
+}
+
+static void cmd_setid(uint8_t old_id, uint8_t new_id)
+{
+    if (new_id < 3u || new_id > 5u) { vput("new ID must be 3, 4 or 5 (1, 2 are Stage 1)\r\n"); return; }
+    if (old_id == new_id || old_id > 253u) { vput("setid <old> <new>\r\n"); return; }
+    if (g_state != S2S_OFF) { vput("only while Stage 2 is OFF (legs limp)\r\n"); return; }
+    if (!bus_pause()) { vput("bus busy\r\n"); return; }
+    uint8_t d[2];
+    if (STS_ReadBlocking(new_id, STS_ADDR_PRESENT_POS, 2u, d)) {
+        HAL_NVIC_EnableIRQ(TIM2_IRQn);
+        vput("ID"); vput_i(new_id); vput(" already on the bus: refusing (would make two servos share an ID)\r\n");
+        return;
+    }
+    if (!STS_ReadBlocking(old_id, STS_ADDR_PRESENT_POS, 2u, d)) {
+        HAL_NVIC_EnableIRQ(TIM2_IRQn);
+        vput("no answer from ID"); vput_i(old_id); vput(" (or several servos with that ID: connect only one)\r\n");
+        return;
+    }
+    (void)STS_WriteByteBlocking(old_id, STS_ADDR_TORQUE_ENABLE, 0u);
+    HAL_Delay(5);
+    const HAL_StatusTypeDef st = STS_Assign_ID(old_id, new_id);     /* unlock EEPROM, write ID, lock */
+    HAL_Delay(20);
+    const uint8_t ok = STS_ReadBlocking(new_id, STS_ADDR_PRESENT_POS, 2u, d);
+    HAL_NVIC_EnableIRQ(TIM2_IRQn);
+    if (st == HAL_OK && ok) {
+        vput("ID"); vput_i(old_id); vput(" -> ID"); vput_i(new_id); vput(" done (pos "); vput_i((int32_t)(d[0] | (d[1] << 8)));
+        vput("). Label it, connect the next servo.\r\n");
+    } else {
+        vput("setid FAILED (write ");
+        vput(st == HAL_OK ? "ok" : "error");
+        vput(", answer as new ID ");
+        vput(ok ? "yes" : "no");
+        vput(")\r\n");
+    }
+}
+
 static void cmd_help(void)
 {
     vput("Stage 2 console:\r\n"
          " s2 stat                 state, tilt, command, IMU / bus / ISR timing, leg status\r\n"
+         " s2 scan                 which servo IDs answer on the bus (0..20)\r\n"
+         " s2 setid <old> <new>    change a servo ID to 3/4/5 (connect ONLY that servo; Stage 2 OFF)\r\n"
          " s2 imu [on|off]         raw IMU (chip roll/pitch, quaternion, gyro, age, rate); on = 5 Hz\r\n"
          " s2 imu init             retry the BNO085 init and print the wiring diagnosis\r\n"
          " s2 level on|off         levelling (off = hold neutral)\r\n"
@@ -840,6 +909,14 @@ static void run_command(char *line)
     if (!strcmp(tok[0], "help")) { cmd_help(); return; }
     if (strcmp(tok[0], "s2")) { vput("? 'help'\r\n"); return; }
     if (n == 1 || !strcmp(tok[1], "stat")) { print_stat(); return; }
+    if (!strcmp(tok[1], "scan")) { cmd_scan(); return; }
+    if (!strcmp(tok[1], "setid")) {
+        uint8_t ok = (n == 4) ? 1u : 0u;
+        const float o = ok ? parse_f(tok[2], &ok) : 0.0f, w = ok ? parse_f(tok[3], &ok) : 0.0f;
+        if (!ok || o < 0.0f || o > 253.0f || w < 0.0f || w > 253.0f) { vput("setid <old> <new>\r\n"); return; }
+        cmd_setid((uint8_t)o, (uint8_t)w);
+        return;
+    }
     if (!strcmp(tok[1], "imu") && n == 3 && !strcmp(tok[2], "init")) {
         if (g_state == S2S_RUN) { vput("'s2 level off' first\r\n"); return; }
         vput("imu re-init (~1.5 s)...\r\n");
