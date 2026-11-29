@@ -42,7 +42,8 @@ extern UART_HandleTypeDef huart2;
 #define S2_DIRTEST_STEPS     50
 #define S2_DIRTEST_TICKS     1500u        /* 3 s */
 #define S2_CAL_MS            2000u
-#define S2_CAL_GYRO_MAX_DPS  5.0f         /* default "moved during capture" limit; 's2 cal tol <dps>' */
+#define S2_CAL_GYRO_MAX_DPS  5.0f         /* default limit on the MEAN rate during a capture; 's2 cal tol <dps>' */
+#define S2_CAL_OVER_PCT      10u          /* and at most 10 % of the samples above the limit (spikes are fine) */
 
 #define DEFAULT_KP           0.76f        /* reference gains [VERIFY: re-tune on this mechanism] */
 #define DEFAULT_KI           32.0f
@@ -751,6 +752,8 @@ static uint8_t  cal_step;                 /* 0 idle, 1 level capture, 2 tilt cap
 static uint32_t cal_t0, cal_last_seq;
 static uint8_t  cal_moved;
 static float    cal_gyro_peak;           /* deg/s seen during the capture */
+static float    cal_gyro_sum;
+static uint32_t cal_gyro_over;
 static float    cal_tol_dps = S2_CAL_GYRO_MAX_DPS;
 static S2QuatAcc_t cal_acc;
 static float    cal_q_level[4];
@@ -1083,6 +1086,8 @@ static void run_command(char *line)
         cal_t0 = HAL_GetTick();
         cal_moved = 0u;
         cal_gyro_peak = 0.0f;
+        cal_gyro_sum = 0.0f;
+        cal_gyro_over = 0u;
         cal_last_seq = 0u;
         vput("capturing 2 s, hold still...\r\n");
     } else if (!strcmp(tok[1], "gains") && n == 5) {
@@ -1122,6 +1127,10 @@ static void cal_poll(void)
         S2_QuatAccReset(&cal_acc);
         cal_moved = 0u;
         cal_gyro_peak = 0.0f;
+        cal_gyro_sum = 0.0f;
+        cal_gyro_over = 0u;
+        cal_gyro_sum = 0.0f;
+        cal_gyro_over = 0u;
         if (g_state == S2S_OFF || g_state == S2S_ESTOP) {
             cal_step = 0u;
             vput("calibration aborted: legs not holding\r\n");
@@ -1134,7 +1143,8 @@ static void cal_poll(void)
         S2_QuatAccAdd(&cal_acc, s.q);
         const float g = sqrtf(s.gyro[0] * s.gyro[0] + s.gyro[1] * s.gyro[1] + s.gyro[2] * s.gyro[2]) * 57.29578f;
         if (g > cal_gyro_peak) { cal_gyro_peak = g; }
-        if (g > cal_tol_dps) { cal_moved = 1u; }
+        cal_gyro_sum += g;
+        if (g > cal_tol_dps) { cal_gyro_over++; }
     }
     if ((HAL_GetTick() - cal_t0) < S2_CAL_MS) {
         return;
@@ -1146,15 +1156,18 @@ static void cal_poll(void)
         vput("capture failed: "); vput_i((int32_t)cal_acc.n); vput(" IMU samples in 2 s (need >= 100; 's2 imu' rate?)\r\n");
         return;
     }
+    const float g_mean = cal_gyro_sum / (float)cal_acc.n;
+    cal_moved = (g_mean > cal_tol_dps || cal_gyro_over * 100u > cal_acc.n * S2_CAL_OVER_PCT) ? 1u : 0u;
     if (cal_moved) {
-        vput("moved during capture: gyro peak "); vput_f(cal_gyro_peak, 1); vput(" deg/s > limit "); vput_f(cal_tol_dps, 1);
-        vput(" (samples "); vput_i((int32_t)cal_acc.n); vput("). Repeat, or 's2 cal tol <dps>' for a hand-held test\r\n");
+        vput("moved during capture: gyro mean "); vput_f(g_mean, 1); vput(" deg/s, "); vput_i((int32_t)(cal_gyro_over * 100u / cal_acc.n));
+        vput("% of samples > "); vput_f(cal_tol_dps, 1); vput(" (peak "); vput_f(cal_gyro_peak, 1);
+        vput(", samples "); vput_i((int32_t)cal_acc.n); vput("). Hold still and repeat, or 's2 cal tol <dps>'\r\n");
         return;
     }
     if (step == 1u) {
         memcpy(cal_q_level, q, sizeof(q));
         cal_have_level = 1u;
-        vput("level captured ("); vput_i((int32_t)cal_acc.n); vput(" samples, gyro peak "); vput_f(cal_gyro_peak, 1); vput(" deg/s). Now lift the ID3 side ~10 deg: 's2 cal tilt'\r\n");
+        vput("level captured ("); vput_i((int32_t)cal_acc.n); vput(" samples, gyro mean "); vput_f(g_mean, 1); vput(" peak "); vput_f(cal_gyro_peak, 1); vput(" deg/s). Now lift the ID3 side ~10 deg: 's2 cal tilt'\r\n");
         return;
     }
     S2Mount_t m;
