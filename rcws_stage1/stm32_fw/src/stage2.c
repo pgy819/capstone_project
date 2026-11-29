@@ -491,7 +491,7 @@ void Stage2_Tick(uint8_t estop)
         S2_CRASH->kind = 2u;
         S2_CRASH->where = g_where;
         S2_CRASH->state = (uint32_t)g_state;
-        S2_CRASH->tick = g_tick;
+        S2_CRASH->tick = g_isr_max;                /* kind 2: longest TIM2 handler so far [cycles] */
         S2_CRASH->pc = Bno_Diag()->step;           /* kind 2: pc = Bno_Init step, lr = IMU storms */
         S2_CRASH->lr = Bno_Stats()->storms;
         /* which interrupts were active (preempted by TIM2) / pending: names the one starving the thread */
@@ -813,6 +813,18 @@ void Stage2_Init(void)
                 const uint32_t pv = S2_CRASH->bfar;
                 h[8] = hx2[(pv >> 12) & 15u]; h[9] = hx2[(pv >> 8) & 15u]; h[10] = hx2[(pv >> 4) & 15u]; h[11] = hx2[pv & 15u]; h[12] = 0;
                 strcat(t, h);
+            }
+            {
+                uint32_t us = S2_CRASH->tick / (SystemCoreClock / 1000000u);
+                char d[7];
+                int k = 0;
+                char r[7];
+                do { d[k++] = (char)('0' + us % 10u); us /= 10u; } while (us && k < 6);
+                int j = 0;
+                while (k) { r[j++] = d[--k]; }
+                r[j] = 0;
+                strcat(t, " isr_max_us=");
+                strcat(t, r);
             }
         }
         for (int k = 0; k < 5 && S2_CRASH->kind == 1u; k++) {
