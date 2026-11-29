@@ -677,10 +677,42 @@ static void print_stat(void)
     }
 }
 
+/* raw IMU check (works without the legs): chip attitude, gyro, sample age and rate */
+static uint8_t  imu_watch;
+static uint32_t imu_watch_last, imu_watch_grv;
+
+static void print_imu(void)
+{
+    BnoSample_t s;
+    if (!g_imu_ok || !Bno_Latest(&s)) {
+        vput("imu: no data (init failed or no report yet)\r\n");
+        return;
+    }
+    float R[3][3];
+    S2_QuatToR(s.q, R);
+    const float sp = (R[2][0] > 1.0f) ? 1.0f : ((R[2][0] < -1.0f) ? -1.0f : R[2][0]);
+    const float age = (float)(DWT->CYCCNT - s.t_cyc) / (float)(SystemCoreClock / 1000u);
+    const BnoStats_t *b = Bno_Stats();
+    const uint32_t now = HAL_GetTick();
+    vput("imu chip roll "); vput_f(atan2f(R[2][1], R[2][2]) * 57.29578f, 2);
+    vput(" pitch "); vput_f(-asinf(sp) * 57.29578f, 2);
+    vput(" | q "); vput_f(s.q[0], 4); vput(" "); vput_f(s.q[1], 4); vput(" "); vput_f(s.q[2], 4); vput(" "); vput_f(s.q[3], 4);
+    vput(" | gyro dps "); vput_f(s.gyro[0] * 57.29578f, 1); vput(" "); vput_f(s.gyro[1] * 57.29578f, 1); vput(" "); vput_f(s.gyro[2] * 57.29578f, 1);
+    vput(" | age ms "); vput_f(age, 1);
+    if (imu_watch_last && now > imu_watch_last) {
+        vput(" | rate Hz "); vput_i((int32_t)((b->grv - imu_watch_grv) * 1000u / (now - imu_watch_last)));
+    }
+    vput(" | i2c_err "); vput_i((int32_t)b->i2c_err);
+    vput("\r\n");
+    imu_watch_last = now;
+    imu_watch_grv = b->grv;
+}
+
 static void cmd_help(void)
 {
     vput("Stage 2 console:\r\n"
          " s2 stat                 state, tilt, command, IMU / bus / ISR timing, leg status\r\n"
+         " s2 imu [on|off]         raw IMU (chip roll/pitch, quaternion, gyro, age, rate); on = 5 Hz\r\n"
          " s2 level on|off         levelling (off = hold neutral)\r\n"
          " s2 stop | s2 start      ramp to neutral + torque off | recover (goal = present, torque on)\r\n"
          " s2 dirtest 3|4|5        that leg +50 steps for 3 s (levelling off): does the crank TIP go UP?\r\n"
@@ -727,6 +759,12 @@ static void run_command(char *line)
     if (!strcmp(tok[0], "help")) { cmd_help(); return; }
     if (strcmp(tok[0], "s2")) { vput("? 'help'\r\n"); return; }
     if (n == 1 || !strcmp(tok[1], "stat")) { print_stat(); return; }
+    if (!strcmp(tok[1], "imu")) {
+        imu_watch = (n == 3 && !strcmp(tok[2], "on")) ? 1u : 0u;
+        imu_watch_last = 0u;
+        print_imu();
+        return;
+    }
 
     if (!strcmp(tok[1], "level") && n == 3) {
         g_level_on = !strcmp(tok[2], "on") ? 1u : 0u;
@@ -890,6 +928,10 @@ void Stage2_Poll(void)
     }
 
     cal_poll();
+
+    if (imu_watch && (HAL_GetTick() - imu_watch_last) >= 200u) {
+        print_imu();
+    }
 
     if (log_on && (HAL_GetTick() - log_last) >= 50u) {
         log_last = HAL_GetTick();

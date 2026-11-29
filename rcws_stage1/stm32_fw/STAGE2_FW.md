@@ -20,6 +20,7 @@ pio device monitor -b 115200      # ST-LINK VCP 콘솔: help
 상태: OFF → RECOVER(goal = 현재 위치 후 토크 on) → RAMP_IN(30°/s로 중립) → NEUTRAL ⇄ RUN → RAMP_OUT → OFF, ESTOP.
 
 ## 첫 실행 순서 (콘솔)
+0. **IMU만 먼저 확인 (서보 없어도 됨):** `s2 imu on` → 보드를 기울이면 chip roll/pitch가 따라 변하고, rate ≈ 200 Hz, age < 10 ms, i2c_err가 늘지 않으면 정상. `s2 imu off`.
 1. 부팅 메시지 `stage2: legs ok, imu 0x4A, mount NOT CAL, dir NOT CAL` 확인. 크랭크가 ±52°보다 크게 벗어나 있으면 토크를 켜지 않는다 → 혼 인덱스(2048 = 크랭크 수평) 확인.
 2. **방향:** `s2 dirtest 3` → ID3 크랭크 끝이 위로 가면 +1. 4, 5도 같은 방법 → `s2 dir 1 1 1`.
 3. **장착:** 받침판을 수평 탁자에 두고 `s2 cal level`(2초 정지) → 손잡이 두 개를 잡고 ID3 쪽을 약 10° 들어 정지한 채 `s2 cal tilt`. 출력이 level ≈ (0, 0), tilted ≈ (+각도, 0)이면 정상.
