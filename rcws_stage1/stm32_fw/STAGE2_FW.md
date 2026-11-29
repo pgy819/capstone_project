@@ -19,7 +19,7 @@ VS Code에서는 PlatformIO 사이드바 `rcws5 → General → Upload / Monitor
 | `src/servo_bus.c` | 틱당 DMA 프레임 1개로 Stage 1·2를 합침(SYNC WRITE 5대 43 B + 상태 READ 8 B). 토크 프레임이 위치보다 우선 |
 | `src/stage2.c` | 상태기계, 서보 상태 감시, VCP 콘솔, 계단 시험 기록, 플래시 기록(섹터 7), 멈춤 기록(SRAM 0x20010000) |
 | `main.c` | `RCWS_STAGE2`일 때만: Stage 1 버스 쓰기를 composer로, TIM2에서 `Stage2_Tick`, 메인 루프에서 `Stage2_Poll`, HardFault 기록 |
-| `../tools/s2_autotune.py` | 자동 튜닝(PlatformIO 작업 `S2 autotune` / `S2 step check`) |
+| `../tools/s2_autotune.py` | 자동 튜닝·기록(PlatformIO 작업 `S2 autotune` / `S2 step check` / `S2 record 30 s`. 사이드바에 안 보이면 Core CLI에서 `pio run -e rcws5 -t s2record`) |
 
 상태: OFF → RECOVER(goal = 현재 위치, 토크 on) → RAMP_IN(30°/s로 중립) → NEUTRAL ⇄ RUN → RAMP_OUT → OFF, 그리고 ESTOP.
 - **부팅하면 NEUTRAL까지만 간다.** RUN은 `s2 level on`으로 들어간다.
@@ -54,7 +54,7 @@ VS Code에서는 PlatformIO 사이드바 `rcws5 → General → Upload / Monitor
 | `s2 trim id 3\|4\|5 <deg>` / `s2 trim <roll> <pitch>` | 수평 기준을 옮김 |
 | `s2 step r\|p <deg> [ms]` | RUN 중 기준 기울기 계단(0 → deg → 0), 250 Hz CSV 출력. 추종 오차 12° 초과 시 중단 |
 | `s2 save` | 장착(yaw·trim 포함)·방향·게인을 플래시에 저장. NEUTRAL에서만 가능 |
-| `s2 log on\|off` | 20 Hz CSV(ms, roll, pitch, u_r, u_p, 스텝 3개, IMU age, flags). 입력이 안 보여도 `s2 log off`를 치고 Enter를 누르면 꺼짐 |
+| `s2 log on\|fast\|off` | 20 Hz(fast = 100 Hz) CSV(ms, roll, pitch, u_r, u_p, 스텝 3개, IMU age, flags). 입력이 안 보여도 `s2 log off`를 치고 Enter를 누르면 꺼짐 |
 | `s2 imu [on\|off\|init]`, `s2 i2c 100\|400`, `s2 scan`, `s2 setid`, `s2 center`, `s2 dirtest`, `s2 dir`, `s2 vmin`, `s2 cal tol` | 진단·설정 |
 
 ## 안전 동작
@@ -69,6 +69,7 @@ VS Code에서는 PlatformIO 사이드바 `rcws5 → General → Upload / Monitor
   - 플랫폼 ±20° 원판 안으로 투영해 포화시킨다(와인드업 방지).
   - 변화율은 120°/s로 제한한다.
   - 스텝은 2048 ± 592 안으로 제한한다.
+- 리밋 사이클 감시 (아래 "실기 결과"의 해석 참고). 콘솔에 `[s2] limit cycle … controller reset`이 출력된다.
 - B1을 누르면 ESTOP이 걸려 RESET 전까지 유지된다(실기 확인: 세 다리 부하 0.0 %).
   - 토크를 꺼도 기어 마찰 때문에 플랫폼은 거의 처지지 않는다.
   - RESET할 때 B1을 누르고 있으면 서보 ID 설정 모드로 들어간다.
@@ -81,13 +82,17 @@ VS Code에서는 PlatformIO 사이드바 `rcws5 → General → Upload / Monitor
 | IMU | 0x4B, 200 Hz, I2C 400 kHz, 오류 0 |
 | TIM2 ISR | 최대 39 µs, 평균 22 µs(2 ms 주기) |
 | 축 정렬 | 보정 전 계단 응답 방향 오차 약 −27°(28회 모두, 게인과 무관) → `cal yaw` 합계 −29°, 잔여 ±5° 이내 |
-| 게인 | **kp 0.100, ki 8.0, kd 0.0020** (Ki 12에서 오버슈트 31 %) |
-| 계단 ±3° (롤·피치) | 오버슈트 7 % 이하, 정착 0.40~0.55 s, 축간 결합 9~18 % |
-| 기록 | `stage2_tune/20261130_040348`(축 오차 발견), `…_041128`(정렬), `…_042043`(최종) |
+| 게인 | **kp 0.100, ki 5.6, kd 0.0040** (±6° 계단 스윕, Ki 8에서 오버슈트 40 %). 처음 ±3° 튜닝 값(ki 8.0)은 큰 외란 뒤 리밋 사이클 |
+| 계단 ±3°·±7° (롤·피치) | 오버슈트 5 % 이하, 정착 0.4~0.7 s |
+| 세게 흔들기 (`S2 record 30 s`) | 리밋 사이클 감시가 1회 동작 → 재시작 0.5 s 뒤 0.1° 이내, 이후 30 s까지 0.05~0.1° |
+| 기록 | `stage2_tune/20261130_040348`(축 오차 발견), `…_041128`(정렬), `…_042043`(±3° 튜닝), `…_051741`(리밋 사이클 기록), `…_052453`(±6° 재튜닝), `…_053107`(흔들기 확인) |
 
 해석:
 - **축 오차:** 축이 약 30° 어긋나면 적분 루프의 보정이 옆으로 비껴 들어간다. 레퍼런스 게인(Ki 32)에서는 이 때문에 원 운동이 생겼다.
 - **응답 크기:** 계단 직후 플랫폼은 명령한 기울기의 약 63 %만 움직이고, 나머지는 적분 항이 채운다. 원인 후보는 링크 유격, IK 치수와 실제 기구의 차이, 서보 하중 처짐이다. 이것을 줄이면 게인을 더 올릴 수 있다.
+- **리밋 사이클:** 유격 때문에 작은 진폭에서는 루프 이득이 낮게 보인다. 그래서 ±3°로 고른 게인은 큰 진폭에서 실효 이득이 약 1.6배가 된다. 세게 흔든 뒤에는 ±20° 포화와 120°/s 변화율 제한의 위상 지연이 더해져, 약 1 Hz 왕복이 스스로 유지됐다.
+  - 대책 ① autotune 스윕을 ±6°로 하고, 검증을 ±3°와 ±7° 모두에서 한다.
+  - 대책 ② 리밋 사이클 감시: 포화 상태에서 지령 방향이 120° 넘게 3번 뒤집히면(3 s 안) 제어기를 리셋하고 중립으로 갔다가 RUN을 다시 시작한다. 횟수는 `s2 stat`에 나온다.
 
 ## 남은 일
 - Stage 1 펌웨어를 올린 뒤 할 일
