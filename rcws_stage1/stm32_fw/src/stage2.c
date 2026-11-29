@@ -1216,7 +1216,11 @@ void Stage2_Poll(void)
         const BnoStats_t *b = Bno_Stats();
         if (b->recoveries != seen_rec) {
             seen_rec = b->recoveries;
-            vput("[s2] imu recovered automatically (#"); vput_i((int32_t)seen_rec); vput(", i2c_err "); vput_i((int32_t)b->i2c_err); vput(")\r\n");
+            vput("[s2] imu recovered automatically (#"); vput_i((int32_t)seen_rec);
+            vput(b->last_reason == 1u ? ", reason: i2c errors in a row " : ", reason: no data for ");
+            if (b->last_reason == 1u) { vput_i((int32_t)b->last_err_run); } else { vput_i((int32_t)b->last_age_ms); vput(" ms"); }
+            vput(" | i2c_err "); vput_i((int32_t)b->i2c_err); vput(" grv "); vput_i((int32_t)b->grv);
+            vput(" hub resets "); vput_i((int32_t)b->hub_resets); vput(")\r\n");
         }
         if (b->recover_fail != seen_fail) {
             seen_fail = b->recover_fail;

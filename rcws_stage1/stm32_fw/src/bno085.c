@@ -155,7 +155,8 @@ static void handle_packet(const uint8_t *pkt, uint16_t n)
     s_stats.packets++;
     s_err_run = 0u;
     if (n > 4u && pkt[2] == 1u && pkt[4] == 0x01u) {
-        s_hub_reset = 1u;                /* the hub rebooted (brown-out): its reports are off again */
+        s_hub_reset = 1u;                /* 'reset complete' at run time: counted only. The hub may repeat it
+                                            after boot; a real brown-out stops the reports -> age trigger */
     }
     if (pkt[1] & 0x80u) {
         s_stats.cont_skipped++;          /* counted only (expected after a header-only read) */
@@ -480,13 +481,19 @@ void Bno_Poll(void)
     if (s_addr == 0u) {
         return;
     }
+    if (s_hub_reset) {
+        s_hub_reset = 0u;
+        s_stats.hub_resets++;
+    }
     if (s_init_ok) {
         const uint32_t now = HAL_GetTick();
         const uint32_t age_ms = s_have ? (DWT->CYCCNT - s_pub[s_pub_idx].t_cyc) / CYC_PER_MS : 0xFFFFFFFFu;
-        const uint8_t sick = (s_err_run >= 20u || s_hub_reset || age_ms > 100u) ? 1u : 0u;
-        if (sick && (now - s_last_recover_ms) >= 1000u) {
+        const uint8_t reason = (s_err_run >= 20u) ? 1u : ((age_ms > 100u) ? 2u : 0u);
+        if (reason && (now - s_last_recover_ms) >= 1000u) {
             s_last_recover_ms = now;
-            if (s_hub_reset) { s_stats.hub_resets++; }
+            s_stats.last_reason = reason;
+            s_stats.last_age_ms = age_ms;
+            s_stats.last_err_run = s_err_run;
             const int r = Bno_Init();                /* ~0.3 s; Bno_IdleHook keeps the Pi link drained */
             if (r == 0) { s_stats.recoveries++; } else { s_stats.recover_fail++; }
             return;

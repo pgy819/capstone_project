@@ -53,7 +53,9 @@ uint8_t Bno_BuildSetFeature(uint8_t *buf, uint8_t seq, uint8_t report_id, uint32
 #if defined(RCWS_STAGE2) && !defined(RCWS_HOST_TEST)
 typedef struct {
     uint32_t packets, grv, gyro, i2c_err, restarts, cont_skipped;
-    uint32_t recoveries, recover_fail, hub_resets;   /* automatic re-inits (Bno_Poll) */
+    uint32_t recoveries, recover_fail, hub_resets;   /* automatic re-inits (Bno_Poll); hub 'reset complete' seen */
+    uint32_t last_reason;                            /* 1 = I2C errors in a row, 2 = no Game RV > 100 ms */
+    uint32_t last_age_ms, last_err_run;
 } BnoStats_t;
 
 /** What Bno_Init saw (printed by Stage 2 on failure). */
