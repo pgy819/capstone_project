@@ -32,7 +32,9 @@ extern UART_HandleTypeDef huart2;
 #define S2_IMU_FAULT_MS      500u
 #define S2_STATUS_EVERY      25u          /* one status READ per 50 ms -> each leg every 150 ms */
 #define S2_TORQUE_REPEAT     25u
-#define S2_VOLT_MIN_DV       90u          /* 9.0 V  [VERIFY: leg servo supply] */
+#define S2_VOLT_FRAC_PCT     80u          /* low-voltage fault below 80 % of the supply measured at boot */
+#define S2_VOLT_FLOOR_DV     50u          /* never below 5.0 V (servo's own minimum-voltage limit) */
+#define S2_VOLT_FALLBACK_DV  60u          /* boot read failed: 6.0 V (works for 7.4 V and 12 V servos) */
 #define S2_TEMP_MAX_C        65u
 #define S2_LOAD_MAX_PERMIL   800          /* 80.0 %, 3 consecutive reads */
 #define S2_READ_FAIL_MAX     10u
@@ -87,6 +89,8 @@ static S2Mount_t   g_mount;
 static int8_t      g_dir[3] = { 1, 1, 1 };
 static S2CtrlCfg_t g_cfg = { DEFAULT_KP, DEFAULT_KI, DEFAULT_KD, DEADBAND_RAD, S2_TILT_MAX_RAD, CMD_RATE_RADS };
 static volatile uint8_t g_mount_ok, g_dir_ok, g_imu_ok, g_legs_ok;
+static volatile uint8_t g_vmin_dv = S2_VOLT_FALLBACK_DV;   /* low-voltage threshold [0.1 V] */
+static uint8_t g_vboot_dv;                                 /* leg supply measured at boot [0.1 V] */
 
 /* TIM2-owned */
 static volatile S2State_t g_state = S2S_OFF;
@@ -357,7 +361,7 @@ static void handle_status(void)
         return;
     }
     if (L->status || L->err)            { fault(F_ERRBITS); }
-    else if (L->volt_dv < S2_VOLT_MIN_DV) { fault(F_VOLT); }
+    else if (L->volt_dv < g_vmin_dv)      { fault(F_VOLT); }
     else if (L->temp >= S2_TEMP_MAX_C)    { fault(F_TEMP); }
     L->over_load = (uint8_t)((L->load > S2_LOAD_MAX_PERMIL || L->load < -S2_LOAD_MAX_PERMIL) ? L->over_load + 1u : 0u);
     if (L->over_load >= 3u) {
@@ -644,7 +648,7 @@ static void imu_diag_text(int r, char *out)
 
 void Stage2_Init(void)
 {
-    char m[96];
+    char m[160];
     load_record();
     S2_CtrlReset(&g_ctrl);
 
@@ -661,6 +665,18 @@ void Stage2_Init(void)
         }
     }
     g_legs_ok = (ok == 7u) ? 1u : 0u;
+    if (g_legs_ok) {                      /* supply voltage (register 62) -> low-voltage threshold */
+        uint8_t vmin_seen = 0xFFu;
+        for (int i = 0; i < 3; i++) {
+            uint8_t v;
+            if (STS_ReadBlocking(k_ids[i], 62u, 1u, &v) && v < vmin_seen) { vmin_seen = v; }
+        }
+        if (vmin_seen != 0xFFu && vmin_seen > 0u) {
+            g_vboot_dv = vmin_seen;
+            uint32_t th = (uint32_t)vmin_seen * S2_VOLT_FRAC_PCT / 100u;
+            g_vmin_dv = (uint8_t)((th < S2_VOLT_FLOOR_DV) ? S2_VOLT_FLOOR_DV : th);
+        }
+    }
     if (!g_legs_ok) {
         g_fault = F_NO_LEGS;
         g_state = S2S_OFF;
@@ -706,6 +722,16 @@ void Stage2_Init(void)
     strcat(m, g_mount_ok ? "cal" : "NOT CAL");
     strcat(m, ", dir ");
     strcat(m, g_dir_ok ? "cal" : "NOT CAL");
+    if (g_vboot_dv) {
+        char v[16];
+        int k = 0;
+        const int a = g_vboot_dv / 10, b = g_vboot_dv % 10, c = g_vmin_dv / 10, e = g_vmin_dv % 10;
+        strcat(m, ", supply ");
+        v[k++] = (char)(a >= 10 ? '0' + a / 10 : ' '); v[k++] = (char)('0' + a % 10); v[k++] = '.'; v[k++] = (char)('0' + b);
+        v[k++] = 'V'; v[k++] = '>'; v[k++] = (char)(c >= 10 ? '0' + c / 10 : ' '); v[k++] = (char)('0' + c % 10);
+        v[k++] = '.'; v[k++] = (char)('0' + e); v[k] = 0;
+        strcat(m, v[0] == ' ' ? v + 1 : v);
+    }
     strcat(m, "  ('help')\r\n");
     say(m);
 }
@@ -741,6 +767,7 @@ static void print_stat(void)
     vput("  yaw_par deg "); vput_f(t_yaw * 57.29578f, 2);
     vput("  steps "); vput_i(t_steps[0]); vput(" "); vput_i(t_steps[1]); vput(" "); vput_i(t_steps[2]);
     vput("  flags "); vput_i(t_flags);
+    vput("\r\n supply at boot V "); vput_f(g_vboot_dv / 10.0f, 1); vput("  low-voltage fault below V "); vput_f(g_vmin_dv / 10.0f, 1);
     vput("\r\n gains kp "); vput_f(g_cfg.kp, 3); vput(" ki "); vput_f(g_cfg.ki, 2); vput(" kd "); vput_f(g_cfg.kd, 4);
     vput("\r\n imu age ms "); vput_i((int32_t)t_imu_age_ms);
     vput(" grv "); vput_i((int32_t)b->grv); vput(" gyro "); vput_i((int32_t)b->gyro);
@@ -903,6 +930,7 @@ static void cmd_help(void)
          " s2 cal level            1) base on a level table, do not touch (2 s)\r\n"
          " s2 cal tilt             2) hold the handles, ID3 side lifted ~10 deg, still (2 s)\r\n"
          " s2 gains kp ki kd       leveller gains\r\n"
+         " s2 vmin <V>             low-voltage fault threshold (default 80 % of the supply at boot)\r\n"
          " s2 save                 store mount/dir/gains in flash (servos hold ~2 s)\r\n"
          " s2 log on|off           20 Hz CSV: ms,roll,pitch,u_r,u_p,s3,s4,s5,imu_age,flags\r\n");
 }
@@ -943,6 +971,14 @@ static void run_command(char *line)
     if (strcmp(tok[0], "s2")) { vput("? 'help'\r\n"); return; }
     if (n == 1 || !strcmp(tok[1], "stat")) { print_stat(); return; }
     if (!strcmp(tok[1], "scan")) { cmd_scan(); return; }
+    if (!strcmp(tok[1], "vmin") && n == 3) {
+        uint8_t ok = 1u;
+        const float v = parse_f(tok[2], &ok);
+        if (!ok || v < 5.0f || v > 14.0f) { vput("vmin 5.0..14.0 (volts)\r\n"); return; }
+        g_vmin_dv = (uint8_t)(v * 10.0f + 0.5f);
+        vput("low-voltage fault below "); vput_f(g_vmin_dv / 10.0f, 1); vput(" V (until reset)\r\n");
+        return;
+    }
     if (!strcmp(tok[1], "center") && n == 3) {
         const int id = tok[2][0] - '0';
         if (tok[2][1] || id < 3 || id > 5) { vput("center 3|4|5\r\n"); return; }
