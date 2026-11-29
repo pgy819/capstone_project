@@ -119,7 +119,20 @@ static volatile uint32_t g_isr_max, g_isr_avg;
 
 /* thread -> TIM2 requests */
 static volatile uint8_t req_start, req_stop, req_dirtest = 0xFFu;
-static volatile uint8_t g_level_on = 1u;
+static volatile uint8_t g_level_on = 0u;     /* boot = hold neutral; 's2 level on' starts RUN */
+
+/* step test ('s2 step'): reference tilt injected into the leveller, response recorded at 250 Hz.
+   TIM2 writes the buffer while st_state == 1; the thread reads it only when st_state is 2 or 3. */
+#define ST_MAX        1000u               /* 4 s at 250 Hz, 8 KB */
+#define ST_ABORT_RAD  0.13962634f         /* 8 deg tracking error -> abort, levelling off */
+static int16_t  st_buf[ST_MAX][4];        /* tilt r, tilt p, u r, u p [0.01 deg] */
+static volatile uint8_t  st_state;        /* 0 idle, 1 running, 2 done, 3 aborted */
+static volatile uint16_t st_n;
+static uint8_t  st_axis;
+static float    st_amp;                   /* rad */
+static uint16_t st_pre, st_hold;          /* samples */
+static uint32_t st_k;
+static volatile float g_sp[2];            /* reference tilt [rad], 0 outside a step test */
 
 /* ---------------------------------------------------------------------------------------------- */
 /* console output: ring buffer pumped by interrupt-driven TX (never blocks the thread loop)        */
@@ -445,7 +458,8 @@ static void level_step(void)
         float tilt[2], gp[3];
         S2_PlatformTilt(&g_mount, s.q, &tilt[0], &tilt[1]);
         S2_GyroToPlatform(&g_mount, s.gyro, gp);
-        S2_CtrlStep(&g_ctrl, &g_cfg, tilt, gp, S2_TICK_S);
+        const float rel[2] = { tilt[0] - g_sp[0], tilt[1] - g_sp[1] };   /* g_sp = 0 except in 's2 step' */
+        S2_CtrlStep(&g_ctrl, &g_cfg, rel, gp, S2_TICK_S);
         t_tilt[0] = tilt[0];
         t_tilt[1] = tilt[1];
         if (tilt[0] * tilt[0] + tilt[1] * tilt[1] > S2_TILT_MAX_RAD * S2_TILT_MAX_RAD) {
@@ -471,6 +485,47 @@ static void level_step(void)
     t_u[1] = g_ctrl.u[1];
     t_yaw = p.yaw;
     t_flags = flags;
+}
+
+static int16_t cdeg(float rad)
+{
+    float v = rad * 5729.578f;
+    if (v > 32000.0f) { v = 32000.0f; }
+    if (v < -32000.0f) { v = -32000.0f; }
+    return (int16_t)lroundf(v);
+}
+
+static void step_end(uint8_t st)
+{
+    g_sp[0] = g_sp[1] = 0.0f;
+    st_state = st;
+}
+
+/* after level_step(): record this tick's response, set the reference for the next one */
+static void step_tick(void)
+{
+    if (st_state != 1u) {
+        return;
+    }
+    if (st_k++ & 1u) {
+        return;                           /* 250 Hz */
+    }
+    const uint32_t i = st_n;
+    const float e = t_tilt[st_axis] - g_sp[st_axis];
+    st_buf[i][0] = cdeg(t_tilt[0]); st_buf[i][1] = cdeg(t_tilt[1]);
+    st_buf[i][2] = cdeg(t_u[0]);    st_buf[i][3] = cdeg(t_u[1]);
+    st_n = (uint16_t)(i + 1u);
+    if (e > ST_ABORT_RAD || e < -ST_ABORT_RAD || (t_flags & 4u)) {
+        g_level_on = 0u;                  /* diverging: back to neutral */
+        step_end(3u);
+        return;
+    }
+    const uint32_t j = i + 1u;            /* reference for the next sample */
+    if (j >= (uint32_t)st_pre + 2u * st_hold || j >= ST_MAX) {
+        step_end(2u);
+        return;
+    }
+    g_sp[st_axis] = (j >= st_pre && j < (uint32_t)st_pre + st_hold) ? st_amp : 0.0f;
 }
 
 void Stage2_Tick(uint8_t estop)
@@ -520,6 +575,10 @@ void Stage2_Tick(uint8_t estop)
     if (req_stop) {
         req_stop = 0u;
         if (torque_states(g_state)) { set_state(S2S_RAMP_OUT); }
+    }
+
+    if (st_state == 1u && g_state != S2S_RUN) {
+        step_end(3u);
     }
 
     switch (g_state) {
@@ -611,6 +670,7 @@ void Stage2_Tick(uint8_t estop)
             break;
         }
         level_step();
+        step_tick();
         break;
 
     case S2S_RAMP_OUT:
@@ -890,6 +950,7 @@ static S2QuatAcc_t cal_acc;
 static float    cal_q_level[4];
 static uint8_t  cal_have_level;
 static uint8_t  log_on;
+static uint32_t g_save_quiet_ms;         /* time of the last 's2 save' (IMU recovery after it is not reported) */
 static uint32_t log_last;
 
 static void tim2_mask(uint8_t on)
@@ -1075,7 +1136,7 @@ static void cmd_help(void)
          " s2 imu init             retry the BNO085 init and print the wiring diagnosis\r\n"
          " s2 i2c 100|400          IMU I2C clock in kHz (100 for long / noisy wiring), then 's2 imu init'\r\n"
          " s2 level on|off         levelling (off = hold neutral)\r\n"
-         " s2 stop | s2 start      ramp to neutral + torque off | recover (goal = present, torque on)\r\n"
+         " s2 stop | s2 start      ramp to neutral + torque off + level off | recover (goal = present, torque on)\r\n"
          " s2 dirtest 3|4|5        that leg +50 steps for 3 s (levelling off): does the crank TIP go UP?\r\n"
          " s2 dir a b c            directions of ID3 ID4 ID5 (+1 if the tip went up, else -1)\r\n"
          " s2 cal level            1) base on a level table, do not touch (2 s)\r\n"
@@ -1084,6 +1145,7 @@ static void cmd_help(void)
          " s2 gains kp ki kd       leveller gains\r\n"
          " s2 vmin <V>             low-voltage fault threshold (default 80 % of the supply at boot)\r\n"
          " s2 save                 store mount/dir/gains in flash (servos hold ~2 s)\r\n"
+         " s2 step r|p <deg> [ms]  step test in RUN: reference 0 -> deg -> 0, prints a 250 Hz CSV (autotune)\r\n"
          " s2 log on|off           20 Hz CSV: ms,roll,pitch,u_r,u_p,s3,s4,s5,imu_age,flags\r\n");
 }
 
@@ -1177,7 +1239,8 @@ static void run_command(char *line)
         vput("\r\n");
     } else if (!strcmp(tok[1], "stop")) {
         req_stop = 1u;
-        vput("ramp to neutral, torque off\r\n");
+        g_level_on = 0u;                  /* the next 's2 start' holds neutral until 's2 level on' */
+        vput("ramp to neutral, torque off (level off)\r\n");
     } else if (!strcmp(tok[1], "start")) {
         if (g_state != S2S_OFF) { vput("only from OFF\r\n"); return; }
         req_start = 1u;
@@ -1251,11 +1314,69 @@ static void run_command(char *line)
         vput("saving (servos hold ~2 s)...\r\n");
         while (s_tx_head != s_tx_tail) { vcp_pump(); }
         const int r = save_record();
+        g_save_quiet_ms = HAL_GetTick();
         vput(r == 0 ? "saved\r\n" : (r == -1 ? "FAILED: image reaches sector 7\r\n" : "FAILED: flash error\r\n"));
+    } else if (!strcmp(tok[1], "step") && (n == 4 || n == 5)) {
+        uint8_t ok = (tok[2][0] == 'r' || tok[2][0] == 'p') && !tok[2][1];
+        const float deg = ok ? parse_f(tok[3], &ok) : 0.0f;
+        const float ms = (ok && n == 5) ? parse_f(tok[4], &ok) : 1200.0f;
+        if (!ok || deg < -8.0f || deg > 8.0f || (deg > -0.5f && deg < 0.5f) || ms < 300.0f || ms > 1800.0f) {
+            vput("step r|p <deg 0.5..8> [hold_ms 300..1800]\r\n");
+            return;
+        }
+        if (g_state != S2S_RUN) { vput("STEP refused: not in RUN ('s2 level on')\r\n"); return; }
+        if (st_state != 0u) { vput("STEP refused: busy\r\n"); return; }
+        tim2_mask(1);
+        st_axis = (tok[2][0] == 'r') ? 0u : 1u;
+        st_amp = deg * 0.01745329f;
+        st_pre = 50u;                                   /* 0.2 s at 0 */
+        st_hold = (uint16_t)(ms / 4.0f);                /* reference held, then back to 0 for as long */
+        st_k = 0u;
+        st_n = 0u;
+        st_state = 1u;
+        tim2_mask(0);
     } else if (!strcmp(tok[1], "log") && n == 3) {
         log_on = !strcmp(tok[2], "on") ? 1u : 0u;
     } else {
         vput("? 'help'\r\n");
+    }
+}
+
+static uint32_t vcp_free(void)
+{
+    return (s_tx_tail + VCP_TX_SIZE - s_tx_head - 1u) % VCP_TX_SIZE;
+}
+
+/* 's2 step' result: header, one CSV line per 4 ms sample, end marker (only as fast as the ring drains) */
+static void step_dump_poll(void)
+{
+    static uint8_t dumping;
+    static uint16_t d;
+    if (!dumping) {
+        if (st_state != 2u && st_state != 3u) {
+            return;
+        }
+        if (vcp_free() < 200u) {
+            return;
+        }
+        dumping = 1u;
+        d = 0u;
+        vput("STEP BEGIN axis="); vput(st_axis ? "p" : "r");
+        vput(" amp_cdeg="); vput_i((int32_t)lroundf(st_amp * 5729.578f));
+        vput(" pre="); vput_i(st_pre); vput(" hold="); vput_i(st_hold); vput(" n="); vput_i(st_n);
+        vput(" status="); vput(st_state == 2u ? "ok" : "abort");
+        vput(" kp="); vput_f(g_cfg.kp, 3); vput(" ki="); vput_f(g_cfg.ki, 2); vput(" kd="); vput_f(g_cfg.kd, 4);
+        vput("\r\n");
+    }
+    while (d < st_n && vcp_free() > 64u) {
+        vput("D,"); vput_i(st_buf[d][0]); vput(","); vput_i(st_buf[d][1]); vput(",");
+        vput_i(st_buf[d][2]); vput(","); vput_i(st_buf[d][3]); vput("\r\n");
+        d++;
+    }
+    if (d >= st_n && vcp_free() > 32u) {
+        vput("STEP END\r\n");
+        dumping = 0u;
+        st_state = 0u;
     }
 }
 
@@ -1374,6 +1495,7 @@ void Stage2_Poll(void)
     }
     g_where = 4u;
     cal_poll();
+    step_dump_poll();
     g_where = 5u;
 
     if (imu_watch && (HAL_GetTick() - imu_watch_last) >= 200u) {
@@ -1392,6 +1514,9 @@ void Stage2_Poll(void)
     {
         static uint32_t seen_rec = 0u, seen_fail = 0u;
         const BnoStats_t *b = Bno_Stats();
+        if (b->recoveries != seen_rec && g_save_quiet_ms && (HAL_GetTick() - g_save_quiet_ms) < 3000u) {
+            seen_rec = b->recoveries;     /* expected after the flash erase in 's2 save' */
+        }
         if (b->recoveries != seen_rec) {
             seen_rec = b->recoveries;
             vput("[s2] imu recovered automatically (#"); vput_i((int32_t)seen_rec);
