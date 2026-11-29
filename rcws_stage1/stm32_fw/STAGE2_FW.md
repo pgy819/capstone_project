@@ -1,47 +1,107 @@
 # Stage 2 펌웨어 (env `rcws5`) — 수평 유지 3축, STM32 단독
 
-Stage 1 추적과 같은 TIM2 500 Hz 틱·같은 서보 버스에서 Stage 2(ID 3·4·5 + BNO085)를 돌린다. Pi와 무관하게 동작하며, ESTOP(B1·소프트웨어)이면 서보 5개 모두 토크 off.
-배선은 `docs/PINMAP.md`(I2C1 PB8/PB9, INT PB4, RST PB5, 3V3/GND, PS0·PS1·AD0 → GND).
+Stage 1 추적과 같은 TIM2 500 Hz 틱, 같은 서보 버스에서 Stage 2(ID 3·4·5 + BNO085)를 돌린다. Pi 없이 동작한다. ESTOP(B1 또는 소프트웨어)이 걸리면 서보 5개 모두 토크를 끈다.
+배선은 `docs/PINMAP.md`를 따른다(I2C1 PB8/PB9, INT PB4, RST PB5, 3V3/GND, PS0·PS1 → GND). 주소는 0x4A/0x4B를 자동으로 찾는다(실기 보드는 0x4B).
 
 ```
 pio run -e rcws5 -t upload        # 기존 nucleo_f401re / sysid 빌드는 바뀌지 않음
-pio device monitor -b 115200      # ST-LINK VCP 콘솔: help
+pio device monitor -e rcws5       # ST-LINK VCP 콘솔(115200, 입력 에코 on): help
 ```
+VS Code에서는 PlatformIO 사이드바 `rcws5 → General → Upload / Monitor`를 쓴다.
+- 모니터는 하나만 연다(COM3). 두 개를 열면 "액세스 거부"가 난다.
+- 콘솔은 영문 입력(한/영 → A) 상태로 쓴다.
 
 ## 구조
 | 파일 | 내용 |
 |---|---|
-| `src/stage2_kin.c` | IK(`s2_kin.pose` 이식, 뉴턴 + 해석 야코비안, 직전 해 시작), 장착 회전, 증분 PI + 자이로 D. HAL 없음 |
-| `src/bno085.c` | SH-2/SHTP: INT(EXTI4) → I2C DMA 헤더 → 본문 → 파싱 → 이중 버퍼. Game RV + 보정 자이로 200 Hz |
-| `src/servo_bus.c` | 틱당 DMA 프레임 1개로 Stage 1·2 합침 (SYNC WRITE 5대 43 B + 상태 READ 8 B) |
-| `src/stage2.c` | 상태기계, 서보 상태 감시, VCP 콘솔, 플래시 보정 기록(섹터 7) |
-| `main.c` | `RCWS_STAGE2`일 때만: Stage 1 버스 쓰기를 composer로, TIM2에 `Stage2_Tick`, 루프에 `Stage2_Poll` |
+| `src/stage2_kin.c` | IK(`s2_kin.pose` 이식, 뉴턴 + 해석 야코비안, 직전 해에서 시작), 장착 회전(중력만 사용) + yaw/trim 보정, 증분 PI + 자이로 D. HAL 없음 |
+| `src/bno085.c` | SH-2/SHTP: INT(EXTI4) → I2C DMA 헤더 → 본문 → 파싱 → 이중 버퍼. Game RV + 보정 자이로 200 Hz. 자동 복구(무응답 100 ms / I2C 오류 연속 20회 / 인터럽트 폭주) |
+| `src/servo_bus.c` | 틱당 DMA 프레임 1개로 Stage 1·2를 합침(SYNC WRITE 5대 43 B + 상태 READ 8 B). 토크 프레임이 위치보다 우선 |
+| `src/stage2.c` | 상태기계, 서보 상태 감시, VCP 콘솔, 계단 시험 기록, 플래시 기록(섹터 7), 멈춤 기록(SRAM 0x20010000) |
+| `main.c` | `RCWS_STAGE2`일 때만: Stage 1 버스 쓰기를 composer로, TIM2에서 `Stage2_Tick`, 메인 루프에서 `Stage2_Poll`, HardFault 기록 |
+| `../tools/s2_autotune.py` | 자동 튜닝(PlatformIO 작업 `S2 autotune` / `S2 step check`) |
 
-상태: OFF → RECOVER(goal = 현재 위치 후 토크 on) → RAMP_IN(30°/s로 중립) → NEUTRAL ⇄ RUN → RAMP_OUT → OFF, ESTOP.
+상태: OFF → RECOVER(goal = 현재 위치, 토크 on) → RAMP_IN(30°/s로 중립) → NEUTRAL ⇄ RUN → RAMP_OUT → OFF, 그리고 ESTOP.
+- **부팅하면 NEUTRAL까지만 간다.** RUN은 `s2 level on`으로 들어간다.
+- `s2 stop`을 하면 수평 유지도 꺼진다.
 
-## 첫 실행 순서 (콘솔)
-0. **IMU만 먼저 확인 (서보 없어도 됨):** `s2 imu on` → 보드를 기울이면 chip roll/pitch가 따라 변하고, rate ≈ 200 Hz, age < 10 ms, i2c_err가 늘지 않으면 정상. `s2 imu off`.
-1. 부팅 메시지 `stage2: legs ok, imu 0x4A, mount NOT CAL, dir NOT CAL` 확인. 크랭크가 ±52°보다 크게 벗어나 있으면 토크를 켜지 않는다 → 혼 인덱스(2048 = 크랭크 수평) 확인.
-2. **방향:** `s2 dirtest 3` → ID3 크랭크 끝이 위로 가면 +1. 4, 5도 같은 방법 → `s2 dir 1 1 1`.
-3. **장착:** 받침판을 수평 탁자에 두고 `s2 cal level`(2초 정지) → 손잡이 두 개를 잡고 ID3 쪽을 약 10° 들어 정지한 채 `s2 cal tilt`. 출력이 level ≈ (0, 0), tilted ≈ (+각도, 0)이면 정상. 움직임 기준은 기본 15 deg/s(손으로 들고 해도 됨), 엄격하게는 `s2 cal tol 5`.
-4. `s2 save`(서보가 약 2초 멈춤) → 다음 부팅부터 자동으로 RUN.
-5. `s2 level on` → `s2 stat`, `s2 log on`(20 Hz CSV)으로 확인.
+## 처음 설정 순서
+0. **IMU 확인 (서보 없어도 됨):** `s2 imu on`을 입력한다. 보드를 기울였을 때 roll/pitch가 따라 변하고, rate가 약 200 Hz, age가 10 ms 미만이며, i2c_err가 늘지 않으면 정상이다. `s2 imu off`로 끈다.
+1. **부팅 메시지 확인:** `stage2: legs ok, imu 0x4B, …`가 나와야 한다. 크랭크가 ±52°보다 많이 벗어나 있으면 토크를 켜지 않는다. 이때는 혼 인덱스(2048 = 크랭크 수평)를 확인한다.
+2. **ID와 중앙 (새 서보일 때만):** 서보를 하나만 연결하고 `s2 setid <old> <new>`를 입력한다. 크랭크를 수평으로 잡고 `s2 center 3|4|5`를 입력한다.
+3. **방향:** `s2 dirtest 3|4|5`를 입력한다. 그 크랭크 끝이 위로 가면 +1이다. 세 다리를 확인한 뒤 `s2 dir a b c`를 입력한다.
+4. **장착 보정:** 받침판을 수평 탁자에 두고 `s2 cal level`을 입력한 뒤 2초 동안 가만히 둔다. 그다음 **ID3 쪽**을 약 10° 들어 정지한 채 `s2 cal tilt`를 입력한다.
+   - 기대 출력은 tilted ≈ (+각도, 0)이다.
+   - 반대쪽을 들면 수평 유지가 반대로 움직인다(양의 되먹임).
+   - 든 방향이 ID3 축에서 조금 벗어난 만큼은 5단계의 축 정렬이 측정해서 보정한다.
+5. **자동 튜닝:** 모니터를 닫고 `rcws5 → Custom → S2 autotune`을 실행한다. 베이스는 움직이지 않게 두고, 손은 B1 가까이에 둔다. 약 4분 걸린다.
+   - 0) 축 정렬: 롤/피치 계단 응답의 첫 움직임 방향을 재서 `s2 cal yaw`로 맞춘다.
+   - A) Ki 스윕 → B) Kd 스윕 → C) Kp 스윕. 각 스윕은 오버슈트 25 % 초과 또는 진동 3회 이상이 나오는 첫 값에서 멈춘다.
+   - D) 롤/피치 × ±3°로 검증한다. 통과하면 `s2 gains`와 `s2 save`까지 자동으로 한다.
+   - 기록은 `rcws_stage1/stage2_tune/<날짜_시각>/`에 남는다(`summary.txt`, 계단별 CSV, `console.log`).
+6. **수평 기준 미세 보정:** 플랫폼에 수평계를 올리고 `s2 level on`을 입력한 뒤, `s2 trim id 3|4|5 <deg>`로 맞춘다. 양수는 그 다리 쪽을 올리고, 음수는 내린다. 끝나면 `s2 level off` → `s2 save`.
+   - 기준이 어긋나는 이유: `cal level`은 크랭크를 중립에 둔 자세를 수평으로 잡기 때문에, 기구 오차나 책상 기울기만큼 어긋난다.
+
+## 콘솔 명령
+| 명령 | 내용 |
+|---|---|
+| `s2 stat` | 상태, 기울기, 지령, 게인, IMU·버스 통계, ISR 시간, 다리별 위치·부하·전압·온도 |
+| `s2 level on\|off` | 수평 유지(RUN) / 중립 유지 |
+| `s2 start` / `s2 stop` | 토크 on(현재 위치 → 중립) / 중립으로 간 뒤 토크 off, 수평 유지 off |
+| `s2 gains kp ki kd` | 게인. RUN 중에도 바로 적용 |
+| `s2 cal level` / `s2 cal tilt` | 장착 보정 2단계 |
+| `s2 cal yaw <deg>` | 플랫폼 x/y 축을 z축 기준으로 회전(autotune이 측정) |
+| `s2 trim id 3\|4\|5 <deg>` / `s2 trim <roll> <pitch>` | 수평 기준을 옮김 |
+| `s2 step r\|p <deg> [ms]` | RUN 중 기준 기울기 계단(0 → deg → 0), 250 Hz CSV 출력. 추종 오차 8° 초과 시 중단 |
+| `s2 save` | 장착(yaw·trim 포함)·방향·게인을 플래시에 저장. NEUTRAL에서만 가능 |
+| `s2 log on\|off` | 20 Hz CSV(ms, roll, pitch, u_r, u_p, 스텝 3개, IMU age, flags). 입력이 안 보여도 `s2 log off`를 치고 Enter를 누르면 꺼짐 |
+| `s2 imu [on\|off\|init]`, `s2 i2c 100\|400`, `s2 scan`, `s2 setid`, `s2 center`, `s2 dirtest`, `s2 dir`, `s2 vmin`, `s2 cal tol` | 진단·설정 |
 
 ## 안전 동작
-- IMU 새 값 없음 25 ms → 지령 유지, 500 ms → RAMP_OUT → OFF (`s2 start`로 복구)
-- 상태 READ(다리마다 150 ms): 오류 비트, 전압 < 9.0 V, 온도 ≥ 65 °C, 부하 > 80 % 3회 연속, 읽기 실패 10회 → RAMP_OUT
-- 지령은 플랫폼 ±20° 원판에서 포화(원판 투영 = 와인드업 방지), 120°/s 변화율 제한, 스텝 2048 ± 592
-- 소프트웨어 ESTOP 해제 → 현재 위치를 읽고 RECOVER (B1은 RESET까지 유지)
+- IMU 새 값이 25 ms 동안 없으면 지령을 유지하고, 500 ms 동안 없으면 RAMP_OUT → OFF로 간다(`s2 start`로 복구).
+- 상태 READ(다리마다 150 ms)로 아래 조건을 감시하고, 하나라도 걸리면 RAMP_OUT으로 간다. 걸린 다리와 그때 읽은 값을 출력한다.
+  - 오류 비트
+  - 전압이 부팅 시 전압의 80 % 미만(하한 5.0 V, 7.5 V 어댑터 기준 6.0 V)
+  - 온도 65 °C 이상
+  - 부하 80 % 초과 3회 연속
+  - 읽기 실패 10회
+- 지령 제한
+  - 플랫폼 ±20° 원판 안으로 투영해 포화시킨다(와인드업 방지).
+  - 변화율은 120°/s로 제한한다.
+  - 스텝은 2048 ± 592 안으로 제한한다.
+- B1을 누르면 ESTOP이 걸려 RESET 전까지 유지된다(실기 확인: 세 다리 부하 0.0 %).
+  - 토크를 꺼도 기어 마찰 때문에 플랫폼은 거의 처지지 않는다.
+  - RESET할 때 B1을 누르고 있으면 서보 ID 설정 모드로 들어간다.
+- 메인 루프가 5초 동안 멈추면 TIM2가 멈춘 위치, 활성·대기 인터럽트, ISR 최대 시간을 SRAM에 기록한다. 다음 부팅 때 `PREVIOUS RUN: …`으로 출력된다.
+
+## 실기 결과 (2026-11-30, v0.8e 조립체)
+| 항목 | 값 |
+|---|---|
+| 서보 | ID 3·4·5, 중앙 2048, 방향 1 1 1, 공급 7.5 V |
+| IMU | 0x4B, 200 Hz, I2C 400 kHz, 오류 0 |
+| TIM2 ISR | 최대 39 µs, 평균 22 µs(2 ms 주기) |
+| 축 정렬 | 보정 전 계단 응답 방향 오차 약 −27°(28회 모두, 게인과 무관) → `cal yaw` 합계 −29°, 잔여 ±5° 이내 |
+| 게인 | **kp 0.100, ki 8.0, kd 0.0020** (Ki 12에서 오버슈트 31 %) |
+| 계단 ±3° (롤·피치) | 오버슈트 7 % 이하, 정착 0.40~0.55 s, 축간 결합 9~18 % |
+| 기록 | `stage2_tune/20261130_040348`(축 오차 발견), `…_041128`(정렬), `…_042043`(최종) |
+
+해석:
+- **축 오차:** 축이 약 30° 어긋나면 적분 루프의 보정이 옆으로 비껴 들어간다. 레퍼런스 게인(Ki 32)에서는 이 때문에 원 운동이 생겼다.
+- **응답 크기:** 계단 직후 플랫폼은 명령한 기울기의 약 63 %만 움직이고, 나머지는 적분 항이 채운다. 원인 후보는 링크 유격, IK 치수와 실제 기구의 차이, 서보 하중 처짐이다. 이것을 줄이면 게인을 더 올릴 수 있다.
+
+## 남은 일
+- Stage 1 펌웨어를 올린 뒤 할 일
+  - Pan→Tilt를 SCS 포트 B에 데이지 체인으로 연결하고, 서보 5개 동시 버스 시험을 한다(`busy_skip`, 읽기 실패, ISR 시간).
+  - 딸려 움직이는 yaw(`s2 stat`의 `yaw_par`, 최대 약 2°)를 Pan 지령에 더한다.
+  - Stage 1의 travel window 밖에서 걸리는 소프트웨어 ESTOP이 Stage 2도 멈춘다. Pi 없이 운용할 때 이 동작을 어떻게 할지 정한다.
+- 메인 루프 멈춤: 조립 직후 몇 차례 있었으나 원인 미확정. 멈춤 기록을 강화한 뒤로는 재현되지 않았다.
+- 콘솔 수신에서 바이트가 깨진 적이 한 번 있다(`? 'help'`). autotune은 재전송으로 대응한다.
+- 높이(heave) 제어: 범위가 ±3 mm이고 IMU만으로는 높이를 잴 수 없어서 하지 않기로 했다(2026-11-30).
 
 ## 시험
 - 호스트: `cd host_test && cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c ../src/bno085.c -lm -o test_stage2 && ./test_stage2`
-  - IK: s2_kin 기준값(`s2_golden.h`, 183자세) 대비 최대 0.00002°, 직전 해 시작 시 뉴턴 1회
-  - 장착 보정 50회 무작위(뒤집힌 장착 + 오차) 복원, 폐루프 8°/−5° 계단 → 잔여 0.14°(데드밴드)
-  - 버스 빌더: 2대 결과가 Stage 1 빌더와 바이트 동일, 에코·노이즈·체크섬 처리
-- Cortex-M4 에뮬레이터(newlib float)에서도 같은 결과. 틱당 Stage 2 연산 약 5,600 명령 ≈ 85~135 µs 추정 → 실기 `s2 stat`의 `isr us`로 확인
-
-## [VERIFY] 실기 확인
-- 게인(KP 0.76, KI 32, KD 0.008)은 레퍼런스 기구 값 → `s2 gains`로 튜닝 후 `s2 save`
-- 서보 전압 하한 9.0 V(`S2_VOLT_MIN_DV`), BNO 보드 풀업·PS0/PS1·AD0, I2C 400 kHz 클럭 스트레칭(`i2c_err`, `restarts`)
-- 상태 READ 응답 수신(`bus reads / ok / fail`): FE-URT-1 에코 포함 수신 버퍼 방식
-- Pan yaw 보정(딸려 움직임 yaw, `s2 stat`의 `yaw_par`)은 아직 Pan 지령에 더하지 않음
+  - IK: `s2_golden.h`(183자세) 대비 최대 0.00002°
+  - 장착 보정: 무작위 50회 복원
+  - 폐루프: 8°/−5° 계단 → 잔여 0.14°(데드밴드)
+  - 버스 빌더, BNO 파서(연속 비트 포함)
+- autotune 오프라인: `python ../tools/s2_autotune.py --sim [--sim-rotate -27]` (서보 지연 + IMU 지연 + 펌웨어 제어기 모델)
