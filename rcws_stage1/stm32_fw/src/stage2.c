@@ -41,7 +41,7 @@ extern UART_HandleTypeDef huart2;
 #define S2_DIRTEST_STEPS     50
 #define S2_DIRTEST_TICKS     1500u        /* 3 s */
 #define S2_CAL_MS            2000u
-#define S2_CAL_GYRO_MAX      0.035f       /* rad/s (2 deg/s): "moved during capture" */
+#define S2_CAL_GYRO_MAX_DPS  5.0f         /* default "moved during capture" limit; 's2 cal tol <dps>' */
 
 #define DEFAULT_KP           0.76f        /* reference gains [VERIFY: re-tune on this mechanism] */
 #define DEFAULT_KI           32.0f
@@ -742,6 +742,8 @@ void Stage2_Init(void)
 static uint8_t  cal_step;                 /* 0 idle, 1 level capture, 2 tilt capture */
 static uint32_t cal_t0, cal_last_seq;
 static uint8_t  cal_moved;
+static float    cal_gyro_peak;           /* deg/s seen during the capture */
+static float    cal_tol_dps = S2_CAL_GYRO_MAX_DPS;
 static S2QuatAcc_t cal_acc;
 static float    cal_q_level[4];
 static uint8_t  cal_have_level;
@@ -929,6 +931,7 @@ static void cmd_help(void)
          " s2 dir a b c            directions of ID3 ID4 ID5 (+1 if the tip went up, else -1)\r\n"
          " s2 cal level            1) base on a level table, do not touch (2 s)\r\n"
          " s2 cal tilt             2) hold the handles, ID3 side lifted ~10 deg, still (2 s)\r\n"
+         " s2 cal tol <dps>        motion limit during capture (default 5 deg/s; e.g. 15 for a hand-held test)\r\n"
          " s2 gains kp ki kd       leveller gains\r\n"
          " s2 vmin <V>             low-voltage fault threshold (default 80 % of the supply at boot)\r\n"
          " s2 save                 store mount/dir/gains in flash (servos hold ~2 s)\r\n"
@@ -1043,6 +1046,12 @@ static void run_command(char *line)
         g_dir_ok = 1u;
         tim2_mask(0);
         vput("dir set (level off). 's2 save' to keep, 's2 level on' to run\r\n");
+    } else if (!strcmp(tok[1], "cal") && n == 4 && !strcmp(tok[2], "tol")) {
+        uint8_t ok = 1u;
+        const float v = parse_f(tok[3], &ok);
+        if (!ok || v < 0.5f || v > 60.0f) { vput("cal tol 0.5..60 (deg/s)\r\n"); return; }
+        cal_tol_dps = v;
+        vput("calibration motion limit "); vput_f(v, 1); vput(" deg/s (until reset; mounted calibration: keep 5)\r\n");
     } else if (!strcmp(tok[1], "cal") && n == 3) {
         if (!g_imu_ok) { vput("no IMU\r\n"); return; }
         if (g_state == S2S_OFF || g_state == S2S_ESTOP || g_state == S2S_RECOVER) {
@@ -1062,6 +1071,7 @@ static void run_command(char *line)
         S2_QuatAccReset(&cal_acc);
         cal_t0 = HAL_GetTick();
         cal_moved = 0u;
+        cal_gyro_peak = 0.0f;
         cal_last_seq = 0u;
         vput("capturing 2 s, hold still...\r\n");
     } else if (!strcmp(tok[1], "gains") && n == 5) {
@@ -1100,6 +1110,7 @@ static void cal_poll(void)
         cal_t0 = HAL_GetTick();           /* capture starts once the legs hold neutral */
         S2_QuatAccReset(&cal_acc);
         cal_moved = 0u;
+        cal_gyro_peak = 0.0f;
         if (g_state == S2S_OFF || g_state == S2S_ESTOP) {
             cal_step = 0u;
             vput("calibration aborted: legs not holding\r\n");
@@ -1110,8 +1121,9 @@ static void cal_poll(void)
     if (Bno_Latest(&s) && s.seq != cal_last_seq) {
         cal_last_seq = s.seq;
         S2_QuatAccAdd(&cal_acc, s.q);
-        const float g = sqrtf(s.gyro[0] * s.gyro[0] + s.gyro[1] * s.gyro[1] + s.gyro[2] * s.gyro[2]);
-        if (g > S2_CAL_GYRO_MAX) { cal_moved = 1u; }
+        const float g = sqrtf(s.gyro[0] * s.gyro[0] + s.gyro[1] * s.gyro[1] + s.gyro[2] * s.gyro[2]) * 57.29578f;
+        if (g > cal_gyro_peak) { cal_gyro_peak = g; }
+        if (g > cal_tol_dps) { cal_moved = 1u; }
     }
     if ((HAL_GetTick() - cal_t0) < S2_CAL_MS) {
         return;
@@ -1120,17 +1132,18 @@ static void cal_poll(void)
     cal_step = 0u;
     float q[4];
     if (cal_acc.n < 100u || S2_QuatAccMean(&cal_acc, q) != 0) {
-        vput("capture failed: "); vput_i((int32_t)cal_acc.n); vput(" samples\r\n");
+        vput("capture failed: "); vput_i((int32_t)cal_acc.n); vput(" IMU samples in 2 s (need >= 100; 's2 imu' rate?)\r\n");
         return;
     }
     if (cal_moved) {
-        vput("moved during capture (> 2 deg/s): repeat\r\n");
+        vput("moved during capture: gyro peak "); vput_f(cal_gyro_peak, 1); vput(" deg/s > limit "); vput_f(cal_tol_dps, 1);
+        vput(" (samples "); vput_i((int32_t)cal_acc.n); vput("). Repeat, or 's2 cal tol <dps>' for a hand-held test\r\n");
         return;
     }
     if (step == 1u) {
         memcpy(cal_q_level, q, sizeof(q));
         cal_have_level = 1u;
-        vput("level captured ("); vput_i((int32_t)cal_acc.n); vput(" samples). Now lift the ID3 side ~10 deg: 's2 cal tilt'\r\n");
+        vput("level captured ("); vput_i((int32_t)cal_acc.n); vput(" samples, gyro peak "); vput_f(cal_gyro_peak, 1); vput(" deg/s). Now lift the ID3 side ~10 deg: 's2 cal tilt'\r\n");
         return;
     }
     S2Mount_t m;
