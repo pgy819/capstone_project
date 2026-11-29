@@ -102,6 +102,22 @@ static volatile uint8_t s_have = 0u;
 static uint32_t    s_seq = 0u;
 static BnoStats_t  s_stats;
 static BnoDiag_t   s_diag;
+static uint8_t     s_init_ok = 0u;           /* Bno_Init succeeded once: automatic recovery armed */
+static volatile uint16_t s_err_run = 0u;     /* consecutive I2C errors */
+static volatile uint8_t  s_hub_reset = 0u;   /* 'reset complete' seen at run time */
+static uint32_t    s_last_recover_ms = 0u;
+
+__attribute__((weak)) void Bno_IdleHook(void)
+{
+}
+
+static void wait_ms(uint32_t ms)
+{
+    const uint32_t t0 = HAL_GetTick();
+    while ((HAL_GetTick() - t0) < ms) {
+        Bno_IdleHook();
+    }
+}
 
 #define CYC_PER_MS  (SystemCoreClock / 1000u)
 
@@ -137,6 +153,10 @@ static void publish(void)
 static void handle_packet(const uint8_t *pkt, uint16_t n)
 {
     s_stats.packets++;
+    s_err_run = 0u;
+    if (n > 4u && pkt[2] == 1u && pkt[4] == 0x01u) {
+        s_hub_reset = 1u;                /* the hub rebooted (brown-out): its reports are off again */
+    }
     if (pkt[1] & 0x80u) {
         s_stats.cont_skipped++;          /* counted only (expected after a header-only read) */
     }
@@ -267,10 +287,12 @@ int Bno_Init(void)
     HAL_NVIC_DisableIRQ(I2C1_EV_IRQn);           /* re-init (s2 imu init): no stale callbacks */
     HAL_NVIC_DisableIRQ(I2C1_ER_IRQn);
     if (hi2c1.Instance != NULL) {
+        (void)HAL_DMA_Abort(&hdma_i2c1_rx);
+        __HAL_RCC_I2C1_FORCE_RESET();            /* clears a stuck BUSY flag (F4 I2C erratum) */
+        __HAL_RCC_I2C1_RELEASE_RESET();
         (void)HAL_I2C_DeInit(&hi2c1);
     }
-    s_have = 0u;
-    s_state = 0u;
+    s_state = 0u;                                /* s_have kept: the last sample stays published */
     memset(&s_diag, 0, sizeof(s_diag));
 
     bus_recover();
@@ -283,17 +305,18 @@ int Bno_Init(void)
         return -1;
     }
 
-    HAL_Delay(10);
+    wait_ms(10);
     HAL_GPIO_WritePin(S2_IMU_RST_PORT, S2_IMU_RST_PIN, GPIO_PIN_SET);   /* out of reset */
     /* boot takes ~100 ms; the hub pulls INT low when its first packet is ready */
     s_diag.step = 2u;
     uint32_t t0 = HAL_GetTick();
     while ((HAL_GetTick() - t0) < 1000u && !int_low()) {
+        Bno_IdleHook();
     }
     s_diag.int_ms = (uint16_t)(HAL_GetTick() - t0);
     s_diag.int_seen = int_low();
     if (!s_diag.int_seen) {
-        HAL_Delay(200);                           /* INT not wired? still try the bus */
+        wait_ms(200);                             /* INT not wired? still try the bus */
     }
 
     s_diag.step = 3u;
@@ -335,6 +358,8 @@ int Bno_Init(void)
             }
         } else if (reset_seen && (HAL_GetTick() - t_last) > 100u) {
             break;
+        } else {
+            Bno_IdleHook();
         }
     }
     s_diag.reset_seen = reset_seen;
@@ -349,15 +374,17 @@ int Bno_Init(void)
     if (HAL_I2C_Master_Transmit(&hi2c1, (uint16_t)(s_addr << 1), cmd, 21u, 20u) != HAL_OK) {
         return -4;
     }
-    HAL_Delay(5);
+    wait_ms(5);
     (void)Bno_BuildSetFeature(cmd, s_seq_ctrl++, BNO_ID_GYRO_CAL, BNO_REPORT_US);
     if (HAL_I2C_Master_Transmit(&hi2c1, (uint16_t)(s_addr << 1), cmd, 21u, 20u) != HAL_OK) {
         return -4;
     }
 
     s_diag.step = 6u;
+    const uint32_t seq0 = s_seq;
     t0 = HAL_GetTick();
-    while (!s_have && (HAL_GetTick() - t0) < 500u) {
+    while (s_seq == seq0 && (HAL_GetTick() - t0) < 500u) {
+        Bno_IdleHook();
         if (int_low()) {
             uint16_t n;
             if (read_packet_blocking(&n) == 0 && n > 4u) {
@@ -365,12 +392,15 @@ int Bno_Init(void)
             }
         }
     }
-    if (!s_have) {
+    if (s_seq == seq0) {
         return -5;
     }
 
     s_diag.step = 7u;
     s_state = 0u;
+    s_err_run = 0u;
+    s_hub_reset = 0u;
+    s_init_ok = 1u;
     __HAL_GPIO_EXTI_CLEAR_IT(S2_IMU_INT_PIN);
     HAL_NVIC_SetPriority(S2_IMU_INT_IRQn, S2_IRQ_PRIO_IMU, 0);
     HAL_NVIC_EnableIRQ(S2_IMU_INT_IRQn);
@@ -382,7 +412,8 @@ static void start_header_read(void)
 {
     s_t_start = DWT->CYCCNT;
     if (HAL_I2C_Master_Receive_DMA(&hi2c1, (uint16_t)(s_addr << 1), s_hdr, 4u) != HAL_OK) {
-        s_stats.i2c_err++;
+        s_stats.i2c_err++;                   /* e.g. BUSY flag stuck after a glitch on the lines */
+        if (s_err_run < 0xFFFFu) { s_err_run++; }
         s_state = 0u;
     }
 }
@@ -439,6 +470,7 @@ void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *h)
 {
     if (h->Instance == S2_IMU_I2C) {
         s_stats.i2c_err++;
+        if (s_err_run < 0xFFFFu) { s_err_run++; }
         s_state = 0u;
     }
 }
@@ -447,6 +479,18 @@ void Bno_Poll(void)
 {
     if (s_addr == 0u) {
         return;
+    }
+    if (s_init_ok) {
+        const uint32_t now = HAL_GetTick();
+        const uint32_t age_ms = s_have ? (DWT->CYCCNT - s_pub[s_pub_idx].t_cyc) / CYC_PER_MS : 0xFFFFFFFFu;
+        const uint8_t sick = (s_err_run >= 20u || s_hub_reset || age_ms > 100u) ? 1u : 0u;
+        if (sick && (now - s_last_recover_ms) >= 1000u) {
+            s_last_recover_ms = now;
+            if (s_hub_reset) { s_stats.hub_resets++; }
+            const int r = Bno_Init();                /* ~0.3 s; Bno_IdleHook keeps the Pi link drained */
+            if (r == 0) { s_stats.recoveries++; } else { s_stats.recover_fail++; }
+            return;
+        }
     }
     const uint8_t st = s_state;
     if (st != 0u && (DWT->CYCCNT - s_t_start) > 20u * CYC_PER_MS) {

@@ -53,6 +53,7 @@ uint8_t Bno_BuildSetFeature(uint8_t *buf, uint8_t seq, uint8_t report_id, uint32
 #if defined(RCWS_STAGE2) && !defined(RCWS_HOST_TEST)
 typedef struct {
     uint32_t packets, grv, gyro, i2c_err, restarts, cont_skipped;
+    uint32_t recoveries, recover_fail, hub_resets;   /* automatic re-inits (Bno_Poll) */
 } BnoStats_t;
 
 /** What Bno_Init saw (printed by Stage 2 on failure). */
@@ -78,8 +79,16 @@ const BnoDiag_t *Bno_Diag(void);
 /** Latest published sample (ISR-safe, copy). Returns 0 until the first Game RV. */
 uint8_t Bno_Latest(BnoSample_t *out);
 
-/** Thread-mode watchdog: restarts a read whose INT edge was missed or whose transfer hung. */
+/**
+ * Thread-mode watchdog: restarts a read whose INT edge was missed or whose transfer hung, and
+ * re-initialises the sensor (bus recovery + reset + reports) when it goes silent: >= 20 I2C errors in
+ * a row, no Game RV for 100 ms, or the hub reset itself (brown-out). At most one attempt per second.
+ * The last sample stays published meanwhile (the caller holds its command on the sample age).
+ */
 void Bno_Poll(void);
+
+/** Called from the blocking waits inside Bno_Init (weak no-op): keep other thread work alive. */
+void Bno_IdleHook(void);
 
 const BnoStats_t *Bno_Stats(void);
 uint8_t Bno_Address(void);

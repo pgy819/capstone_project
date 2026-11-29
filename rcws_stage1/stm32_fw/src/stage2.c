@@ -15,6 +15,7 @@
 
 #include "bno085.h"
 #include "feetech_sts.h"
+#include "protocol.h"
 #include "servo_bus.h"
 #include "stage2_kin.h"
 #include "stm32f4xx_hal.h"
@@ -200,6 +201,12 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
         }
         (void)HAL_UART_Receive_IT(&huart2, &s_rx_byte, 1u);
     }
+}
+
+/* blocking IMU re-init (Bno_Poll recovery, 's2 imu init'): keep the Pi link ring drained */
+void Bno_IdleHook(void)
+{
+    Protocol_Poll();
 }
 
 void USART2_IRQHandler(void)
@@ -774,6 +781,8 @@ static void print_stat(void)
     vput("\r\n imu age ms "); vput_i((int32_t)t_imu_age_ms);
     vput(" grv "); vput_i((int32_t)b->grv); vput(" gyro "); vput_i((int32_t)b->gyro);
     vput(" i2c_err "); vput_i((int32_t)b->i2c_err); vput(" restarts "); vput_i((int32_t)b->restarts);
+    vput(" recoveries "); vput_i((int32_t)b->recoveries); vput(" (fail "); vput_i((int32_t)b->recover_fail);
+    vput(", hub resets "); vput_i((int32_t)b->hub_resets); vput(")");
     vput("\r\n bus frames "); vput_i((int32_t)s->frames); vput(" busy_skip "); vput_i((int32_t)s->skipped_busy);
     vput(" reads "); vput_i((int32_t)s->reads); vput(" ok "); vput_i((int32_t)s->read_ok); vput(" fail "); vput_i((int32_t)s->read_fail);
     const float cyc_us = (float)(SystemCoreClock / 1000000u);
@@ -1202,6 +1211,18 @@ void Stage2_Poll(void)
         vput_i((int32_t)t_imu_age_ms); vput(","); vput_i(t_flags); vput("\r\n");
     }
 
+    {
+        static uint32_t seen_rec = 0u, seen_fail = 0u;
+        const BnoStats_t *b = Bno_Stats();
+        if (b->recoveries != seen_rec) {
+            seen_rec = b->recoveries;
+            vput("[s2] imu recovered automatically (#"); vput_i((int32_t)seen_rec); vput(", i2c_err "); vput_i((int32_t)b->i2c_err); vput(")\r\n");
+        }
+        if (b->recover_fail != seen_fail) {
+            seen_fail = b->recover_fail;
+            vput("[s2] imu recovery FAILED (#"); vput_i((int32_t)seen_fail); vput("), retrying every 1 s\r\n");
+        }
+    }
     static uint8_t last_state = 0xFFu, last_fault = 0xFFu;
     if (g_state != last_state || g_fault != last_fault) {
         last_state = (uint8_t)g_state;
