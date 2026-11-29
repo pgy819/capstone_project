@@ -840,8 +840,11 @@ static void cmd_setid(uint8_t old_id, uint8_t new_id)
     (void)STS_WriteByteBlocking(old_id, STS_ADDR_TORQUE_ENABLE, 0u);
     HAL_Delay(5);
     const HAL_StatusTypeDef st = STS_Assign_ID(old_id, new_id);     /* unlock EEPROM, write ID, lock */
-    HAL_Delay(20);
-    const uint8_t ok = STS_ReadBlocking(new_id, STS_ADDR_PRESENT_POS, 2u, d);
+    uint8_t ok = 0u;
+    for (int k = 0; k < 10 && !ok; k++) {                           /* the servo needs a moment after the EEPROM write */
+        HAL_Delay(30);
+        ok = STS_ReadBlocking(new_id, STS_ADDR_PRESENT_POS, 2u, d);
+    }
     HAL_NVIC_EnableIRQ(TIM2_IRQn);
     if (st == HAL_OK && ok) {
         vput("ID"); vput_i(old_id); vput(" -> ID"); vput_i(new_id); vput(" done (pos "); vput_i((int32_t)(d[0] | (d[1] << 8)));
@@ -855,12 +858,41 @@ static void cmd_setid(uint8_t old_id, uint8_t new_id)
     }
 }
 
+/* Feetech mid-position calibration: WRITE 128 to address 40 -> the present position becomes 2048
+   (offset stored in the servo's EEPROM). Crank held horizontal by hand, Stage 2 OFF (limp). */
+static void cmd_center(uint8_t id)
+{
+    if (id < 3u || id > 5u) { vput("center 3|4|5 (Stage 1 uses web 'Set home')\r\n"); return; }
+    if (g_state != S2S_OFF) { vput("only while Stage 2 is OFF (legs limp): 's2 stop' first\r\n"); return; }
+    if (!bus_pause()) { vput("bus busy\r\n"); return; }
+    uint8_t d[2];
+    if (!STS_ReadBlocking(id, STS_ADDR_PRESENT_POS, 2u, d)) {
+        HAL_NVIC_EnableIRQ(TIM2_IRQn);
+        vput("no answer from ID"); vput_i(id); vput("\r\n");
+        return;
+    }
+    const int32_t before = (int32_t)(d[0] | (d[1] << 8));
+    (void)STS_WriteByteBlocking(id, STS_ADDR_TORQUE_ENABLE, STS_TORQUE_CALIB_MID);
+    uint8_t ok = 0u;
+    for (int k = 0; k < 10 && !ok; k++) {
+        HAL_Delay(30);
+        ok = STS_ReadBlocking(id, STS_ADDR_PRESENT_POS, 2u, d);
+    }
+    (void)STS_WriteByteBlocking(id, STS_ADDR_TORQUE_ENABLE, 0u);   /* stay limp */
+    HAL_NVIC_EnableIRQ(TIM2_IRQn);
+    const int32_t after = (int32_t)(d[0] | (d[1] << 8));
+    vput("ID"); vput_i(id); vput(" center: pos "); vput_i(before); vput(" -> ");
+    if (ok) { vput_i(after); } else { vput("no answer"); }
+    vput((ok && after > 2038 && after < 2058) ? "  OK (crank horizontal = 2048)\r\n" : "  CHECK: expected ~2048\r\n");
+}
+
 static void cmd_help(void)
 {
     vput("Stage 2 console:\r\n"
          " s2 stat                 state, tilt, command, IMU / bus / ISR timing, leg status\r\n"
          " s2 scan                 which servo IDs answer on the bus (0..20)\r\n"
          " s2 setid <old> <new>    change a servo ID to 3/4/5 (connect ONLY that servo; Stage 2 OFF)\r\n"
+         " s2 center 3|4|5         hold that crank horizontal, Stage 2 OFF: present position becomes 2048\r\n"
          " s2 imu [on|off]         raw IMU (chip roll/pitch, quaternion, gyro, age, rate); on = 5 Hz\r\n"
          " s2 imu init             retry the BNO085 init and print the wiring diagnosis\r\n"
          " s2 level on|off         levelling (off = hold neutral)\r\n"
@@ -910,6 +942,12 @@ static void run_command(char *line)
     if (strcmp(tok[0], "s2")) { vput("? 'help'\r\n"); return; }
     if (n == 1 || !strcmp(tok[1], "stat")) { print_stat(); return; }
     if (!strcmp(tok[1], "scan")) { cmd_scan(); return; }
+    if (!strcmp(tok[1], "center") && n == 3) {
+        const int id = tok[2][0] - '0';
+        if (tok[2][1] || id < 3 || id > 5) { vput("center 3|4|5\r\n"); return; }
+        cmd_center((uint8_t)id);
+        return;
+    }
     if (!strcmp(tok[1], "setid")) {
         uint8_t ok = (n == 4) ? 1u : 0u;
         const float o = ok ? parse_f(tok[2], &ok) : 0.0f, w = ok ? parse_f(tok[3], &ok) : 0.0f;
