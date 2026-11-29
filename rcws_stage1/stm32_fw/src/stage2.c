@@ -874,8 +874,9 @@ static void cmd_center(uint8_t id)
     const int32_t before = (int32_t)(d[0] | (d[1] << 8));
     (void)STS_WriteByteBlocking(id, STS_ADDR_TORQUE_ENABLE, STS_TORQUE_CALIB_MID);
     uint8_t ok = 0u;
-    for (int k = 0; k < 10 && !ok; k++) {
-        HAL_Delay(30);
+    HAL_Delay(300);                                   /* the servo is silent while it stores the offset */
+    for (int k = 0; k < 20 && !ok; k++) {
+        HAL_Delay(50);
         ok = STS_ReadBlocking(id, STS_ADDR_PRESENT_POS, 2u, d);
     }
     (void)STS_WriteByteBlocking(id, STS_ADDR_TORQUE_ENABLE, 0u);   /* stay limp */
