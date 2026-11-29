@@ -16,6 +16,8 @@
  *
  *  NVIC priorities (group 4): USART1/DMA2_S7 (bus) = 1, TIM2 = 2, USART6/DMA2_S1/DMA2_S6 (Pi) = 3,
  *  SysTick = 15
+ *  Env rcws5 (-DRCWS_STAGE2) adds Stage 2 (stage2.h): I2C1 PB8/PB9 + DMA1_S0, EXTI4 PB4, RST PB5
+ *  (docs/PINMAP.md) at priority 4, USART2 console RX at 5; servo IDs 3, 4, 5 on the same bus.
  */
 #include "stm32f4xx_hal.h"
 #include "protocol.h"
@@ -24,6 +26,17 @@
 #include <string.h>
 #ifdef RCWS_SYSID
 #include "sysid.h"
+#endif
+#ifdef RCWS_STAGE2
+/* 5-axis build (env rcws5): Stage 2 levelling (ID 3, 4, 5 + BNO085) shares TIM2 and the servo bus.
+   Stage 1 writes go through the per-tick bus composer so both stages leave in one DMA frame. */
+#include "servo_bus.h"
+#include "stage2.h"
+#define S1_SYNC_POS(p, ps, t, ts) do { Bus_Pos(STS_PAN_ID, (p), (ps)); Bus_Pos(STS_TILT_ID, (t), (ts)); } while (0)
+#define S1_SYNC_TORQUE(en)        do { Bus_Torque(STS_PAN_ID, (en)); Bus_Torque(STS_TILT_ID, (en)); } while (0)
+#else
+#define S1_SYNC_POS(p, ps, t, ts) STS_SyncWrite_PosSpeed((p), (ps), (t), (ts))
+#define S1_SYNC_TORQUE(en)        STS_SyncWrite_Torque(en)
 #endif
 
 #ifndef RCWS_VCP_BAUD
@@ -215,6 +228,10 @@ int main(void)
     lim_tilt = Guard_Limits(TILT_MIN, TILT_MAX, V_MAX_DPS, A_MAX_DPS2, A_BRAKE_DPS2);
     Guard_Init(&g_guard);
 
+#ifdef RCWS_STAGE2
+    Stage2_Init();          /* legs: torque on at the present position; BNO085 reset + reports (<= ~2 s) */
+#endif
+
     if (Protocol_StartRx(&huart6) != HAL_OK) {
         Error_Handler();
     }
@@ -227,6 +244,9 @@ int main(void)
         Estop_Task();
         Status_Task();      /* 50 Hz uplink */
         Led_Task();
+#ifdef RCWS_STAGE2
+        Stage2_Poll();      /* IMU watchdog, VCP console, calibration capture */
+#endif
     }
 #endif
 }
@@ -317,13 +337,13 @@ static void Servo_ControlStep(void)
             calib_step = 0u;                   /* a later request may teach the pose again */
         }
         if ((g_guard.ticks_in_state % 25u) == 0u) {
-            STS_SyncWrite_Torque(0u);
+            S1_SYNC_TORQUE(0u);
         }
         return;
     }
     if (st == GUARD_RAMP && g_guard.ticks_in_state < 10u) {
         if ((g_guard.ticks_in_state % 2u) == 0u) {
-            STS_SyncWrite_Torque(1u);      /* torque back on, then slow positions below */
+            S1_SYNC_TORQUE(1u);            /* torque back on, then slow positions below */
         }
         return;
     }
@@ -383,7 +403,7 @@ static void Servo_ControlStep(void)
     /* 6. 22-byte SYNC WRITE via DMA (non-blocking). Slow servo speed while ramping back and right
           after boot (if the boot read failed, the first goal is home wherever the gimbal was left). */
     const uint16_t speed = (st == GUARD_RAMP || boot_ticks < BOOT_SLOW_TICKS) ? STS_RAMP_SPEED : STS_DEFAULT_SPEED;
-    STS_SyncWrite_PosSpeed((uint16_t)(pan_goal + 0.5f), speed, (uint16_t)(tilt_goal + 0.5f), speed);
+    S1_SYNC_POS((uint16_t)(pan_goal + 0.5f), speed, (uint16_t)(tilt_goal + 0.5f), speed);
 }
 
 /* ========================================================================= */
@@ -784,6 +804,13 @@ void TIM2_IRQHandler(void)
         __HAL_TIM_CLEAR_IT(&htim2, TIM_IT_UPDATE);
 #ifdef RCWS_SYSID
         SysId_Tick();
+#elif defined(RCWS_STAGE2)
+        const uint32_t c0 = DWT->CYCCNT;
+        Bus_Begin();
+        Servo_ControlStep();                        /* Stage 1: ID 1, 2 (early returns are fine) */
+        Stage2_Tick((uint8_t)(g_estop | g_estop_sw)); /* Stage 2: ID 3, 4, 5 */
+        Bus_Flush();                                /* one DMA frame (+ status READ) */
+        Stage2_IsrCycles(DWT->CYCCNT - c0);
 #else
         Servo_ControlStep();
 #endif

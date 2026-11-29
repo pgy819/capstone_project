@@ -19,6 +19,7 @@ extern "C" {
 #define HAL_PWR_MODULE_ENABLED
 #define HAL_TIM_MODULE_ENABLED
 #define HAL_UART_MODULE_ENABLED
+#define HAL_I2C_MODULE_ENABLED            /* Stage 2: BNO085 on I2C1 (PB8/PB9) */
 
 /* ------------------------- Oscillator values ----------------------------- */
 #if !defined(HSE_VALUE)
@@ -80,6 +81,9 @@ extern "C" {
 #endif
 #ifdef HAL_UART_MODULE_ENABLED
 #include "stm32f4xx_hal_uart.h"
+#endif
+#ifdef HAL_I2C_MODULE_ENABLED
+#include "stm32f4xx_hal_i2c.h"
 #endif
 
 /* ------------------------- Assert ---------------------------------------- */

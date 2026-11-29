@@ -76,6 +76,32 @@ uint8_t STS_BuildReadPos(uint8_t *buf, uint8_t id);
  */
 int STS_ParseReadPosReply(const uint8_t *rx, uint32_t n, uint8_t id, uint16_t *pos);
 
+/* ---- generic builders (Stage 2: 5 servos on one bus, status reads) ------------------------------ */
+#define STS_ADDR_STATUS_BLOCK   0x38u   /* 56..65: pos2 speed2 load2 volt1 temp1 async1 status1 */
+#define STS_STATUS_BLOCK_LEN    10u
+#define STS_MAX_SERVOS          5u
+#define STS_TX_BUF_LEN          64u     /* SYNC WRITE 5 x 6 B = 43 B + READ 8 B = 51 B */
+#define STS_SYNC_POS_LEN(n)     ((uint8_t)(8u + 7u * (n)))
+#define STS_SYNC_BYTE_LEN(n)    ((uint8_t)(8u + 2u * (n)))
+#define STS_READ_LEN            8u
+
+/** SYNC WRITE goal position + time(0) + speed for n servos. Returns the packet length (8 + 7n). */
+uint8_t STS_BuildSyncPosSpeedN(uint8_t *buf, const uint8_t *ids, const uint16_t *pos, const uint16_t *speed, uint8_t n);
+
+/** SYNC WRITE of one byte register (e.g. torque enable) for n servos. Returns 8 + 2n. */
+uint8_t STS_BuildSyncByteN(uint8_t *buf, uint8_t addr, const uint8_t *ids, const uint8_t *val, uint8_t n);
+
+/** READ count bytes from addr. Returns 8. */
+uint8_t STS_BuildRead(uint8_t *buf, uint8_t id, uint8_t addr, uint8_t count);
+
+/**
+ * Find the status reply of `id` carrying `count` parameter bytes (header search + checksum). A frame
+ * identical to our own request (adapter echo; same length when count == 2) is skipped.
+ * Returns 1 with the parameters in out[count] and the servo error byte in *err.
+ */
+int STS_ParseReadReply(const uint8_t *rx, uint32_t n, uint8_t id, uint8_t addr, uint8_t count,
+                       uint8_t *out, uint8_t *err);
+
 #ifndef RCWS_HOST_TEST
 extern UART_HandleTypeDef huart1;
 #define STS_HUART               huart1
@@ -110,6 +136,16 @@ HAL_StatusTypeDef STS_InitPositionMode(void);
  * Not used in the sysid build (its RX callback owns the bus receiver).
  */
 uint8_t STS_BootPing(uint16_t *pan, uint16_t *tilt);
+
+/** Non-blocking: copy a prebuilt frame (<= STS_TX_BUF_LEN) into the DMA buffer and send it.
+ *  Returns 1 if sent, 0 if the bus was busy (frame skipped). ISR-safe. */
+uint8_t STS_SendDMA(const uint8_t *pkt, uint8_t len);
+
+/** Blocking single-byte WRITE (thread mode, before TIM2 starts). */
+HAL_StatusTypeDef STS_WriteByteBlocking(uint8_t id, uint8_t addr, uint8_t value);
+
+/** Blocking READ (thread mode, before TIM2 starts). Returns 1 with out[count]. */
+uint8_t STS_ReadBlocking(uint8_t id, uint8_t addr, uint8_t count, uint8_t *out);
 
 /** Called after PA4 returns low at the end of every bus transmission (weak no-op). */
 void STS_TxDoneHook(void);

@@ -118,13 +118,109 @@ int STS_ParseReadPosReply(const uint8_t *rx, uint32_t n, uint8_t id, uint16_t *p
     return 0;
 }
 
+static uint8_t sts_checksum(const uint8_t *buf, uint32_t len_without_ck)
+{
+    uint32_t sum = 0u;
+    for (uint32_t i = 2u; i < len_without_ck; i++) {
+        sum += buf[i];
+    }
+    return (uint8_t)(~sum & 0xFFu);
+}
+
+uint8_t STS_BuildSyncPosSpeedN(uint8_t *buf, const uint8_t *ids, const uint16_t *pos, const uint16_t *speed, uint8_t n)
+{
+    buf[0] = 0xFFu;
+    buf[1] = 0xFFu;
+    buf[2] = STS_BROADCAST_ID;
+    buf[3] = (uint8_t)(7u * n + 4u);          /* (6 + 1) * n + 4 */
+    buf[4] = STS_INST_SYNC_WRITE;
+    buf[5] = STS_ADDR_GOAL_POSITION;
+    buf[6] = 0x06u;
+    uint32_t k = 7u;
+    for (uint8_t i = 0u; i < n; i++) {
+        const uint16_t p = (pos[i] > STS_POS_MAX) ? (uint16_t)STS_POS_MAX : pos[i];
+        buf[k++] = ids[i];
+        buf[k++] = (uint8_t)(p & 0xFFu);
+        buf[k++] = (uint8_t)(p >> 8);
+        buf[k++] = 0x00u;                      /* goal time */
+        buf[k++] = 0x00u;
+        buf[k++] = (uint8_t)(speed[i] & 0xFFu);
+        buf[k++] = (uint8_t)(speed[i] >> 8);
+    }
+    buf[k] = sts_checksum(buf, k);
+    return (uint8_t)(k + 1u);
+}
+
+uint8_t STS_BuildSyncByteN(uint8_t *buf, uint8_t addr, const uint8_t *ids, const uint8_t *val, uint8_t n)
+{
+    buf[0] = 0xFFu;
+    buf[1] = 0xFFu;
+    buf[2] = STS_BROADCAST_ID;
+    buf[3] = (uint8_t)(2u * n + 4u);
+    buf[4] = STS_INST_SYNC_WRITE;
+    buf[5] = addr;
+    buf[6] = 0x01u;
+    uint32_t k = 7u;
+    for (uint8_t i = 0u; i < n; i++) {
+        buf[k++] = ids[i];
+        buf[k++] = val[i];
+    }
+    buf[k] = sts_checksum(buf, k);
+    return (uint8_t)(k + 1u);
+}
+
+uint8_t STS_BuildRead(uint8_t *buf, uint8_t id, uint8_t addr, uint8_t count)
+{
+    buf[0] = 0xFFu;
+    buf[1] = 0xFFu;
+    buf[2] = id;
+    buf[3] = 0x04u;
+    buf[4] = STS_INST_READ;
+    buf[5] = addr;
+    buf[6] = count;
+    buf[7] = sts_checksum(buf, 7u);
+    return (uint8_t)STS_READ_LEN;
+}
+
+int STS_ParseReadReply(const uint8_t *rx, uint32_t n, uint8_t id, uint8_t addr, uint8_t count,
+                       uint8_t *out, uint8_t *err)
+{
+    uint8_t req[STS_READ_LEN];
+    (void)STS_BuildRead(req, id, addr, count);
+    const uint32_t flen = 6u + count;
+    for (uint32_t i = 0u; i + flen <= n; i++) {
+        const uint8_t *f = &rx[i];
+        if (f[0] != 0xFFu || f[1] != 0xFFu || f[2] != id || f[3] != (uint8_t)(count + 2u)) {
+            continue;
+        }
+        if (f[flen - 1u] != sts_checksum(f, flen - 1u)) {
+            continue;
+        }
+        if (flen == STS_READ_LEN) {
+            uint32_t same = 1u;
+            for (uint32_t k = 0u; k < STS_READ_LEN; k++) {
+                if (f[k] != req[k]) { same = 0u; break; }
+            }
+            if (same) {
+                continue;                     /* adapter echo of our own request */
+            }
+        }
+        for (uint32_t k = 0u; k < count; k++) {
+            out[k] = f[5u + k];
+        }
+        *err = f[4];
+        return 1;
+    }
+    return 0;
+}
+
 #ifndef RCWS_HOST_TEST
 /* ------------------------------------------------------------------------- */
 /* Target-only transport                                                     */
 /* ------------------------------------------------------------------------- */
 
 /* static: must stay valid in memory during the asynchronous DMA transfer. */
-static uint8_t tx_buf[STS_SYNC_WRITE_LEN];
+static uint8_t tx_buf[STS_TX_BUF_LEN];   /* >= every frame below (Stage 2: 51 B) */
 
 void STS_SyncWrite_PosSpeed(uint16_t pan_pos, uint16_t pan_speed,
                             uint16_t tilt_pos, uint16_t tilt_speed)
@@ -168,6 +264,22 @@ uint8_t STS_WriteByteDMA(uint8_t id, uint8_t addr, uint8_t value)
     return 1u;
 }
 
+uint8_t STS_SendDMA(const uint8_t *pkt, uint8_t len)
+{
+    if (len > STS_TX_BUF_LEN || STS_HUART.gState != HAL_UART_STATE_READY) {
+        return 0u;
+    }
+    for (uint8_t i = 0u; i < len; i++) {
+        tx_buf[i] = pkt[i];
+    }
+    HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_SET);
+    if (HAL_UART_Transmit_DMA(&STS_HUART, tx_buf, (uint16_t)len) != HAL_OK) {
+        HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_RESET);
+        return 0u;
+    }
+    return 1u;
+}
+
 static HAL_StatusTypeDef sts_write_byte_blocking(uint8_t id, uint8_t addr, uint8_t value)
 {
     uint8_t pkt[STS_WRITE_BYTE_LEN];
@@ -178,6 +290,33 @@ static HAL_StatusTypeDef sts_write_byte_blocking(uint8_t id, uint8_t addr, uint8
     HAL_StatusTypeDef st = HAL_UART_Transmit(&STS_HUART, pkt, (uint16_t)sizeof(pkt), 20u);
     HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_RESET);
     return st;
+}
+
+HAL_StatusTypeDef STS_WriteByteBlocking(uint8_t id, uint8_t addr, uint8_t value)
+{
+    return sts_write_byte_blocking(id, addr, value);
+}
+
+uint8_t STS_ReadBlocking(uint8_t id, uint8_t addr, uint8_t count, uint8_t *out)
+{
+    uint8_t req[STS_READ_LEN];
+    static uint8_t rx[48];
+    uint8_t err = 0u;
+    if (count > 32u) {
+        return 0u;
+    }
+    (void)STS_BuildRead(req, id, addr, count);
+    (void)HAL_UART_AbortReceive(&STS_HUART);
+    if (HAL_UART_Receive_IT(&STS_HUART, rx, (uint16_t)sizeof(rx)) != HAL_OK) {
+        return 0u;
+    }
+    HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_SET);
+    (void)HAL_UART_Transmit(&STS_HUART, req, (uint16_t)sizeof(req), 5u);
+    HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_RESET);
+    HAL_Delay(4);
+    const uint32_t n = (uint32_t)sizeof(rx) - (uint32_t)STS_HUART.RxXferCount;
+    (void)HAL_UART_AbortReceive(&STS_HUART);
+    return STS_ParseReadReply(rx, n, id, addr, count, out, &err) ? 1u : 0u;
 }
 
 HAL_StatusTypeDef STS_Assign_ID(uint8_t old_id, uint8_t new_id)

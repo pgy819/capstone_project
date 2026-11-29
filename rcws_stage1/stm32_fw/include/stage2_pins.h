@@ -1,7 +1,7 @@
 /**
  * stage2_pins.h — Stage 2 (BNO085 IMU) pin / DMA / NVIC reservation for NUCLEO-F401RE.
  *
- * Single source of truth: docs/PINMAP.md. Not included by the Stage 1 firmware yet (B-stage port).
+ * Single source of truth: docs/PINMAP.md. Used by the rcws5 build (-DRCWS_STAGE2): bno085.c.
  *
  * Already taken by Stage 1 (do not reuse):
  *   PA9/PA10 USART1 servo bus (DMA2_S7), PC6/PC7 USART6 Pi link (DMA2_S1/S6),
@@ -31,13 +31,12 @@
 #define S2_IMU_RST_PORT         GPIOB
 #define S2_IMU_RST_PIN          GPIO_PIN_5
 
-/* DMA1 is unused by Stage 1 (RM0368 Table 28: I2C1_RX S0/C1, I2C1_TX S6/C1) */
+/* DMA1 is unused by Stage 1 (RM0368 Table 28: I2C1_RX S0/C1). I2C TX is only the two Set Feature
+   commands at init (blocking), so no TX stream is taken: DMA1_Stream6 stays free (USART2_TX option). */
 #define S2_IMU_DMA_RX_STREAM    DMA1_Stream0
 #define S2_IMU_DMA_RX_CHANNEL   DMA_CHANNEL_1
-#define S2_IMU_DMA_TX_STREAM    DMA1_Stream6
-#define S2_IMU_DMA_TX_CHANNEL   DMA_CHANNEL_1
 
-/* EXTI4, I2C1_EV/ER, DMA1_S0/S6 all below TIM2 (2) and the Pi link (3) */
+/* EXTI4, I2C1_EV/ER, DMA1_S0 below TIM2 (2) and the Pi link (3); USART2 console RX at 5 */
 #define S2_IRQ_PRIO_IMU         4u
 
 #define S2_PRIO_TIM2_REF        2u   /* keep in sync with main.c HAL_TIM_Base_MspInit */

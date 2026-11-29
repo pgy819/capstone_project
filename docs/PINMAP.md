@@ -1,9 +1,10 @@
 # PINMAP — 전체 배선·핀 단일 소스 (Stage 1 + Stage 2)
 
 - 기준: `rcws_stage1/stm32_fw/src/main.c`, `feetech_sts.h`, `tools/pi/deploy.sh`, 팀 코드 `hyunjinscode`, Stage 2 레퍼런스 스크립트(2026-11-29)
-- 새 핀을 쓰기 전에 이 표에 먼저 적는다. 코드 상수: STM32 `stm32_fw/include/stage2_pins.h`, RPi `stage2/rpi/s2_hw.py`
+- 새 핀을 쓰기 전에 이 표에 먼저 적는다. 코드 상수: STM32 `stm32_fw/include/stage2_pins.h`
+- **Stage 2는 STM32 단독(env `rcws5`, `stm32_fw/STAGE2_FW.md`)으로 돌린다. RPi 벤치는 쓰지 않는다** → §1·§3은 팀원 레퍼런스 스크립트 검토 기록, §2의 Stage 2 RPi 핀은 예비
 
-## 1. 팀원 레퍼런스 스크립트가 쓰는 배선 (Stage 2 벤치)
+## 1. 팀원 레퍼런스 스크립트가 쓰는 배선 (검토 기록, 벤치는 미사용)
 
 | 연결 | 레퍼런스 값 | 판정 |
 |---|---|---|
@@ -16,21 +17,21 @@
 
 | 물리 핀 | GPIO | 용도 | 소유 |
 |---|---|---|---|
-| 1 | 3V3 | BNO085 VCC | Stage 2 |
-| 3 | GPIO2 | I2C1 SDA → BNO085 SDA | Stage 2 (벤치) |
-| 5 | GPIO3 | I2C1 SCL → BNO085 SCL | Stage 2 (벤치) |
+| 1 | 3V3 | (예비) | — |
+| 3 | GPIO2 | I2C1 SDA → BNO085 SDA | 예비 (벤치 미사용) |
+| 5 | GPIO3 | I2C1 SCL → BNO085 SCL | 예비 (벤치 미사용) |
 | 6 / 9 | GND | STM32 GND, BNO085 GND | 공용 |
 | 8 | GPIO14 | UART0 TXD → STM32 PC7 (`/dev/ttyAMA0`, 115200) | **Stage 1 — 사용 금지** |
 | 10 | GPIO15 | UART0 RXD ← STM32 PC6 | **Stage 1 — 사용 금지** |
-| 11 | GPIO17 | BNO085 RST (Low 활성, 선택) | Stage 2 (벤치) |
-| 13 | GPIO27 | BNO085 INT (H_INTN, Low 활성, 선택) | Stage 2 (벤치) |
+| 11 | GPIO17 | BNO085 RST (Low 활성, 선택) | 예비 (벤치 미사용) |
+| 13 | GPIO27 | BNO085 INT (H_INTN, Low 활성, 선택) | 예비 (벤치 미사용) |
 | 27 / 28 | GPIO0/1 | HAT ID EEPROM (AI HAT+) | **예약 — 사용 금지** |
 | — | CSI / PCIe FFC | Camera Module 3 Wide / Hailo-8 | Stage 1 |
 
 - I2C 켜기: `/boot/firmware/config.txt`에 `dtparam=i2c_arm=on`. 클럭 스트레칭 문제 시 `dtparam=i2c_arm_baudrate=100000`부터 [VERIFY].
 - BNO085 보드 핀: **PS0·PS1 → GND (I2C 모드)**, **AD0 → GND (0x4A)**. 떠 있으면 SPI/UART 모드나 주소가 바뀜 [VERIFY: 보드 풀다운 유무].
 
-## 3. 충돌 2건과 처리
+## 3. 레퍼런스 스크립트의 충돌 2건 (RPi 벤치를 쓸 경우에만 해당)
 
 | # | 충돌 | 원인 | 처리 |
 |---|---|---|---|
@@ -52,13 +53,16 @@
 | **PB9** | D14 | **I2C1 SDA (AF4) → BNO085 SDA** | Stage 2 (B단계) |
 | **PB4** | D5 | **BNO085 INT → EXTI4 (전용 벡터, 하강 에지)** | Stage 2 (B단계) |
 | **PB5** | D4 | **BNO085 RST (푸시풀 출력, Low 활성)** | Stage 2 (B단계) |
-| DMA1_Stream0 Ch1 / DMA1_Stream6 Ch1 | — | I2C1 RX / TX | Stage 2 (DMA1은 현재 미사용) |
+| DMA1_Stream0 Ch1 | — | I2C1 RX (TX는 초기화 때만, 블로킹) | Stage 2 — DMA1_Stream6 비어 있음 |
+| USART2 RX (IT) | — | VCP 콘솔 명령 (`help`), NVIC 5 | Stage 2 |
+| Flash sector 7 | 0x08060000 | Stage 2 보정 기록 (장착·방향·게인) | Stage 2 |
 
-- NVIC (group 4): 버스 1 → TIM2 2 → Pi 링크 3 → **IMU(EXTI4·I2C1·DMA1) 4** → SysTick 15. TIM2 ISR 안에서 I2C를 기다리지 않는다.
+- NVIC (group 4): 버스 1 → TIM2 2 → Pi 링크 3 → **IMU(EXTI4·I2C1·DMA1) 4** → USART2 콘솔 5 → SysTick 15. TIM2 ISR 안에서 I2C를 기다리지 않는다.
+- 서보 버스: ID 1~5가 USART1 하나를 공유. 틱마다 DMA 프레임 1개(SYNC WRITE 5대 43 B + 상태 READ 8 B ≈ 0.51 ms / 2 ms).
 - PB4는 리셋 직후 JTAG NJTRST(내부 풀업)이지만 SWD 디버깅에는 쓰이지 않음. GPIO 초기화로 일반 입력 전환.
 - PB8/PB9는 Nucleo 쪽 외부 풀업 없음 → BNO 보드 풀업 사용 [VERIFY], 프로젝트 보유 1 kΩ는 I2C에 너무 강함(4.7 kΩ 권장, 없으면 보드 풀업만).
 
 ## 5. 전원·접지
 
-- BNO085: 3.3 V (벤치 = Pi 핀 1, B단계 = Nucleo 3V3). 5 V 금지.
+- BNO085: 3.3 V = Nucleo 3V3. 5 V 금지.
 - 서보 12 V는 URT-1 전원 단자. Pi·STM32·URT-1 GND 공통.

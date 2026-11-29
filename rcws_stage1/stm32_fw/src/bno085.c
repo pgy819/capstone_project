@@ -1,0 +1,460 @@
+/**
+ * bno085.c — see bno085.h. SHTP over I2C1: every read starts with the 4-byte header; reading the
+ * header alone turns the rest of the packet into a continuation, so the second read of `len` bytes
+ * returns a fresh header + the whole payload (same scheme as the Adafruit/SparkFun drivers).
+ */
+#include "bno085.h"
+
+static int16_t s16(const uint8_t *p)
+{
+    return (int16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+uint8_t Bno_ParsePacket(const uint8_t *pkt, uint16_t n, BnoParse_t *p)
+{
+    uint8_t got = 0u;
+    if (n < 5u || (pkt[1] & 0x80u) != 0u || pkt[2] != BNO_CH_REPORTS) {
+        return 0u;                       /* too short, continuation, or not an input-report channel */
+    }
+    uint16_t len = (uint16_t)(((uint16_t)pkt[0] | ((uint16_t)pkt[1] << 8)) & 0x7FFFu);
+    if (len < n) {
+        n = len;
+    }
+    uint16_t i = 4u;
+    while (i < n) {
+        const uint8_t id = pkt[i];
+        uint16_t rl;
+        switch (id) {
+        case 0xFBu: case 0xFAu: rl = 5u;  break;  /* base timestamp / timestamp rebase */
+        case BNO_ID_GAME_RV:    rl = 12u; break;
+        case BNO_ID_GYRO_CAL:   rl = 10u; break;
+        case 0x01u: case 0x03u: case 0x04u: case 0x06u: rl = 10u; break;
+        case 0x05u: case 0x09u: rl = 14u; break;
+        case 0x07u:             rl = 16u; break;
+        default:                return got;       /* unknown report: stop, keep what we have */
+        }
+        if ((uint16_t)(i + rl) > n) {
+            break;
+        }
+        if (id == BNO_ID_GAME_RV) {
+            const float k = 1.0f / 16384.0f;             /* Q14 */
+            p->q[1] = (float)s16(&pkt[i + 4u]) * k;
+            p->q[2] = (float)s16(&pkt[i + 6u]) * k;
+            p->q[3] = (float)s16(&pkt[i + 8u]) * k;
+            p->q[0] = (float)s16(&pkt[i + 10u]) * k;
+            got |= 1u;
+        } else if (id == BNO_ID_GYRO_CAL) {
+            const float k = 1.0f / 512.0f;               /* Q9 rad/s */
+            p->gyro[0] = (float)s16(&pkt[i + 4u]) * k;
+            p->gyro[1] = (float)s16(&pkt[i + 6u]) * k;
+            p->gyro[2] = (float)s16(&pkt[i + 8u]) * k;
+            got |= 2u;
+        }
+        i = (uint16_t)(i + rl);
+    }
+    p->got |= got;
+    return got;
+}
+
+uint8_t Bno_BuildSetFeature(uint8_t *buf, uint8_t seq, uint8_t report_id, uint32_t interval_us)
+{
+    for (int i = 0; i < 21; i++) {
+        buf[i] = 0u;
+    }
+    buf[0] = 21u;                        /* length incl. header */
+    buf[1] = 0u;
+    buf[2] = BNO_CH_CONTROL;
+    buf[3] = seq;
+    buf[4] = 0xFDu;                      /* Set Feature command */
+    buf[5] = report_id;
+    /* 6 flags, 7-8 change sensitivity = 0 */
+    buf[9]  = (uint8_t)(interval_us & 0xFFu);
+    buf[10] = (uint8_t)((interval_us >> 8) & 0xFFu);
+    buf[11] = (uint8_t)((interval_us >> 16) & 0xFFu);
+    buf[12] = (uint8_t)((interval_us >> 24) & 0xFFu);
+    /* 13-16 batch interval = 0, 17-20 sensor-specific = 0 */
+    return 21u;
+}
+
+#if defined(RCWS_STAGE2) && !defined(RCWS_HOST_TEST)   /* target driver: Stage 2 build only */
+#include "stm32f4xx_hal.h"
+#include "stage2_pins.h"
+
+I2C_HandleTypeDef hi2c1;
+static DMA_HandleTypeDef hdma_i2c1_rx;
+
+static uint8_t     s_addr = 0u;               /* 7-bit */
+static uint8_t     s_seq_ctrl = 0u;
+static volatile uint8_t s_state = 0u;         /* 0 idle, 1 header, 2 body */
+static volatile uint32_t s_t_start = 0u;
+static uint8_t     s_hdr[4];
+static uint8_t     s_buf[BNO_RX_BUF];
+static uint16_t    s_len = 0u;
+static BnoParse_t  s_parse;
+static BnoSample_t s_pub[2];
+static volatile uint8_t s_pub_idx = 0u;
+static volatile uint8_t s_have = 0u;
+static uint32_t    s_seq = 0u;
+static BnoStats_t  s_stats;
+
+#define CYC_PER_MS  (SystemCoreClock / 1000u)
+
+static inline uint8_t int_low(void)
+{
+    return (HAL_GPIO_ReadPin(S2_IMU_INT_PORT, S2_IMU_INT_PIN) == GPIO_PIN_RESET) ? 1u : 0u;
+}
+
+static void dwt_enable(void)
+{
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+}
+
+static void delay_us(uint32_t us)
+{
+    const uint32_t t0 = DWT->CYCCNT, n = us * (SystemCoreClock / 1000000u);
+    while ((DWT->CYCCNT - t0) < n) {
+    }
+}
+
+static void publish(void)
+{
+    const uint8_t w = (uint8_t)(s_pub_idx ^ 1u);
+    for (int i = 0; i < 4; i++) { s_pub[w].q[i] = s_parse.q[i]; }
+    for (int i = 0; i < 3; i++) { s_pub[w].gyro[i] = s_parse.gyro[i]; }
+    s_pub[w].t_cyc = DWT->CYCCNT;
+    s_pub[w].seq = ++s_seq;
+    s_pub_idx = w;                               /* single store: the reader always sees a complete slot */
+    s_have = 1u;
+}
+
+static void handle_packet(const uint8_t *pkt, uint16_t n)
+{
+    s_stats.packets++;
+    if (pkt[1] & 0x80u) {
+        s_stats.cont_skipped++;
+        return;
+    }
+    const uint8_t got = Bno_ParsePacket(pkt, n, &s_parse);
+    if (got & 2u) { s_stats.gyro++; }
+    if (got & 1u) {
+        s_stats.grv++;
+        publish();
+    }
+}
+
+/* ---- GPIO / I2C / DMA bring-up --------------------------------------------------------------- */
+void HAL_I2C_MspInit(I2C_HandleTypeDef *h)
+{
+    if (h->Instance != S2_IMU_I2C) {
+        return;
+    }
+    GPIO_InitTypeDef g = {0};
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+    g.Pin = S2_IMU_SCL_PIN | S2_IMU_SDA_PIN;
+    g.Mode = GPIO_MODE_AF_OD;
+    g.Pull = GPIO_PULLUP;                         /* weak backup; the board pull-ups do the work */
+    g.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    g.Alternate = S2_IMU_I2C_AF;
+    HAL_GPIO_Init(GPIOB, &g);
+    __HAL_RCC_I2C1_CLK_ENABLE();
+    __HAL_RCC_DMA1_CLK_ENABLE();
+
+    hdma_i2c1_rx.Instance = S2_IMU_DMA_RX_STREAM;
+    hdma_i2c1_rx.Init.Channel = S2_IMU_DMA_RX_CHANNEL;
+    hdma_i2c1_rx.Init.Direction = DMA_PERIPH_TO_MEMORY;
+    hdma_i2c1_rx.Init.PeriphInc = DMA_PINC_DISABLE;
+    hdma_i2c1_rx.Init.MemInc = DMA_MINC_ENABLE;
+    hdma_i2c1_rx.Init.PeriphDataAlignment = DMA_PDATAALIGN_BYTE;
+    hdma_i2c1_rx.Init.MemDataAlignment = DMA_MDATAALIGN_BYTE;
+    hdma_i2c1_rx.Init.Mode = DMA_NORMAL;
+    hdma_i2c1_rx.Init.Priority = DMA_PRIORITY_LOW;
+    hdma_i2c1_rx.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    (void)HAL_DMA_Init(&hdma_i2c1_rx);
+    __HAL_LINKDMA(h, hdmarx, hdma_i2c1_rx);
+
+    HAL_NVIC_SetPriority(I2C1_EV_IRQn, S2_IRQ_PRIO_IMU, 0);
+    HAL_NVIC_EnableIRQ(I2C1_EV_IRQn);
+    HAL_NVIC_SetPriority(I2C1_ER_IRQn, S2_IRQ_PRIO_IMU, 0);
+    HAL_NVIC_EnableIRQ(I2C1_ER_IRQn);
+    HAL_NVIC_SetPriority(DMA1_Stream0_IRQn, S2_IRQ_PRIO_IMU, 0);
+    HAL_NVIC_EnableIRQ(DMA1_Stream0_IRQn);
+}
+
+/* A slave stuck mid-byte (MCU reset during a read) holds SDA low: clock it out, then STOP. */
+static void bus_recover(void)
+{
+    GPIO_InitTypeDef g = {0};
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+    HAL_GPIO_WritePin(GPIOB, S2_IMU_SCL_PIN | S2_IMU_SDA_PIN, GPIO_PIN_SET);
+    g.Pin = S2_IMU_SCL_PIN | S2_IMU_SDA_PIN;
+    g.Mode = GPIO_MODE_OUTPUT_OD;
+    g.Pull = GPIO_PULLUP;
+    g.Speed = GPIO_SPEED_FREQ_HIGH;
+    HAL_GPIO_Init(GPIOB, &g);
+    delay_us(10);
+    for (int i = 0; i < 9 && HAL_GPIO_ReadPin(GPIOB, S2_IMU_SDA_PIN) == GPIO_PIN_RESET; i++) {
+        HAL_GPIO_WritePin(GPIOB, S2_IMU_SCL_PIN, GPIO_PIN_RESET);
+        delay_us(5);
+        HAL_GPIO_WritePin(GPIOB, S2_IMU_SCL_PIN, GPIO_PIN_SET);
+        delay_us(5);
+    }
+    HAL_GPIO_WritePin(GPIOB, S2_IMU_SDA_PIN, GPIO_PIN_RESET);   /* STOP: SDA low -> high with SCL high */
+    delay_us(5);
+    HAL_GPIO_WritePin(GPIOB, S2_IMU_SDA_PIN, GPIO_PIN_SET);
+    delay_us(5);
+}
+
+static HAL_StatusTypeDef i2c_init(void)
+{
+    hi2c1.Instance = S2_IMU_I2C;
+    hi2c1.Init.ClockSpeed = 400000u;
+    hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
+    hi2c1.Init.OwnAddress1 = 0u;
+    hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+    hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+    hi2c1.Init.OwnAddress2 = 0u;
+    hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+    hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;     /* the BNO085 stretches the clock */
+    return HAL_I2C_Init(&hi2c1);
+}
+
+static int read_packet_blocking(uint16_t *n)
+{
+    uint8_t h[4];
+    *n = 0u;
+    if (HAL_I2C_Master_Receive(&hi2c1, (uint16_t)(s_addr << 1), h, 4u, 20u) != HAL_OK) {
+        return -1;
+    }
+    const uint16_t len = (uint16_t)(((uint16_t)h[0] | ((uint16_t)h[1] << 8)) & 0x7FFFu);
+    if (len <= 4u || len == 0x7FFFu) {
+        return 0;
+    }
+    const uint16_t m = (len > BNO_RX_BUF) ? (uint16_t)BNO_RX_BUF : len;
+    if (HAL_I2C_Master_Receive(&hi2c1, (uint16_t)(s_addr << 1), s_buf, m, 50u) != HAL_OK) {
+        return -1;
+    }
+    *n = m;
+    return 0;
+}
+
+int Bno_Init(void)
+{
+    GPIO_InitTypeDef g = {0};
+    dwt_enable();
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_SYSCFG_CLK_ENABLE();
+
+    /* RST: push-pull, start in reset */
+    HAL_GPIO_WritePin(S2_IMU_RST_PORT, S2_IMU_RST_PIN, GPIO_PIN_RESET);
+    g.Pin = S2_IMU_RST_PIN;
+    g.Mode = GPIO_MODE_OUTPUT_PP;
+    g.Pull = GPIO_NOPULL;
+    g.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(S2_IMU_RST_PORT, &g);
+    /* INT: falling edge, pull-up; NVIC stays off until the driver is ready */
+    g.Pin = S2_IMU_INT_PIN;
+    g.Mode = GPIO_MODE_IT_FALLING;
+    g.Pull = GPIO_PULLUP;
+    HAL_GPIO_Init(S2_IMU_INT_PORT, &g);
+    HAL_NVIC_DisableIRQ(S2_IMU_INT_IRQn);
+
+    bus_recover();
+    if (i2c_init() != HAL_OK) {
+        return -1;
+    }
+
+    HAL_Delay(10);
+    HAL_GPIO_WritePin(S2_IMU_RST_PORT, S2_IMU_RST_PIN, GPIO_PIN_SET);   /* out of reset */
+    HAL_Delay(50);
+
+    s_addr = 0u;
+    if (HAL_I2C_IsDeviceReady(&hi2c1, (uint16_t)(S2_IMU_I2C_ADDR_7B << 1), 3u, 10u) == HAL_OK) {
+        s_addr = S2_IMU_I2C_ADDR_7B;
+    } else if (HAL_I2C_IsDeviceReady(&hi2c1, (uint16_t)((S2_IMU_I2C_ADDR_7B + 1u) << 1), 3u, 10u) == HAL_OK) {
+        s_addr = S2_IMU_I2C_ADDR_7B + 1u;                                 /* AD0 high: 0x4B */
+    } else {
+        return -1;
+    }
+
+    /* drain the start-up advertisement (channel 0) and wait for "reset complete" (channel 1, 0x01) */
+    uint8_t reset_seen = 0u;
+    uint32_t t0 = HAL_GetTick(), t_last = t0;
+    while ((HAL_GetTick() - t0) < 1500u) {
+        if (int_low()) {
+            uint16_t n;
+            if (read_packet_blocking(&n) == 0 && n > 4u) {
+                if (s_buf[2] == 1u && s_buf[4] == 0x01u && (s_buf[1] & 0x80u) == 0u) {
+                    reset_seen = 1u;
+                }
+                t_last = HAL_GetTick();
+            }
+        } else if (reset_seen && (HAL_GetTick() - t_last) > 100u) {
+            break;
+        }
+    }
+    if (!reset_seen) {
+        return -2;
+    }
+
+    uint8_t cmd[21];
+    (void)Bno_BuildSetFeature(cmd, s_seq_ctrl++, BNO_ID_GAME_RV, BNO_REPORT_US);
+    if (HAL_I2C_Master_Transmit(&hi2c1, (uint16_t)(s_addr << 1), cmd, 21u, 20u) != HAL_OK) {
+        return -3;
+    }
+    HAL_Delay(5);
+    (void)Bno_BuildSetFeature(cmd, s_seq_ctrl++, BNO_ID_GYRO_CAL, BNO_REPORT_US);
+    if (HAL_I2C_Master_Transmit(&hi2c1, (uint16_t)(s_addr << 1), cmd, 21u, 20u) != HAL_OK) {
+        return -3;
+    }
+
+    t0 = HAL_GetTick();
+    while (!s_have && (HAL_GetTick() - t0) < 500u) {
+        if (int_low()) {
+            uint16_t n;
+            if (read_packet_blocking(&n) == 0 && n > 4u) {
+                handle_packet(s_buf, n);
+            }
+        }
+    }
+    if (!s_have) {
+        return -3;
+    }
+
+    s_state = 0u;
+    __HAL_GPIO_EXTI_CLEAR_IT(S2_IMU_INT_PIN);
+    HAL_NVIC_SetPriority(S2_IMU_INT_IRQn, S2_IRQ_PRIO_IMU, 0);
+    HAL_NVIC_EnableIRQ(S2_IMU_INT_IRQn);
+    return 0;
+}
+
+/* ---- runtime ---------------------------------------------------------------------------------- */
+static void start_header_read(void)
+{
+    s_t_start = DWT->CYCCNT;
+    if (HAL_I2C_Master_Receive_DMA(&hi2c1, (uint16_t)(s_addr << 1), s_hdr, 4u) != HAL_OK) {
+        s_stats.i2c_err++;
+        s_state = 0u;
+    }
+}
+
+static void try_start(void)
+{
+    const uint32_t pm = __get_PRIMASK();
+    __disable_irq();
+    const uint8_t go = (s_state == 0u) ? 1u : 0u;
+    if (go) {
+        s_state = 1u;
+    }
+    __set_PRIMASK(pm);
+    if (go) {
+        start_header_read();
+    }
+}
+
+void HAL_GPIO_EXTI_Callback(uint16_t pin)
+{
+    if (pin == S2_IMU_INT_PIN) {
+        try_start();
+    }
+}
+
+void HAL_I2C_MasterRxCpltCallback(I2C_HandleTypeDef *h)
+{
+    if (h->Instance != S2_IMU_I2C) {
+        return;
+    }
+    if (s_state == 1u) {
+        const uint16_t len = (uint16_t)(((uint16_t)s_hdr[0] | ((uint16_t)s_hdr[1] << 8)) & 0x7FFFu);
+        if (len <= 4u || len == 0x7FFFu) {
+            s_state = 0u;
+        } else {
+            s_len = (len > BNO_RX_BUF) ? (uint16_t)BNO_RX_BUF : len;
+            s_state = 2u;
+            if (HAL_I2C_Master_Receive_DMA(&hi2c1, (uint16_t)(s_addr << 1), s_buf, s_len) != HAL_OK) {
+                s_stats.i2c_err++;
+                s_state = 0u;
+            }
+            return;
+        }
+    } else if (s_state == 2u) {
+        handle_packet(s_buf, s_len);
+        s_state = 0u;
+    }
+    if (int_low()) {                     /* more data waiting: INT stays low, no new edge */
+        try_start();
+    }
+}
+
+void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *h)
+{
+    if (h->Instance == S2_IMU_I2C) {
+        s_stats.i2c_err++;
+        s_state = 0u;
+    }
+}
+
+void Bno_Poll(void)
+{
+    if (s_addr == 0u) {
+        return;
+    }
+    const uint8_t st = s_state;
+    if (st != 0u && (DWT->CYCCNT - s_t_start) > 20u * CYC_PER_MS) {
+        /* transfer hung (clock stretched forever, lost callback): reset the peripheral */
+        HAL_NVIC_DisableIRQ(S2_IMU_INT_IRQn);
+        (void)HAL_DMA_Abort(&hdma_i2c1_rx);
+        __HAL_RCC_I2C1_FORCE_RESET();
+        __HAL_RCC_I2C1_RELEASE_RESET();
+        (void)HAL_I2C_DeInit(&hi2c1);
+        bus_recover();
+        (void)i2c_init();
+        s_state = 0u;
+        s_stats.restarts++;
+        __HAL_GPIO_EXTI_CLEAR_IT(S2_IMU_INT_PIN);
+        HAL_NVIC_EnableIRQ(S2_IMU_INT_IRQn);
+    } else if (st == 0u && int_low()) {
+        try_start();                     /* missed edge */
+    }
+}
+
+uint8_t Bno_Latest(BnoSample_t *out)
+{
+    if (!s_have) {
+        return 0u;
+    }
+    *out = s_pub[s_pub_idx];
+    return 1u;
+}
+
+const BnoStats_t *Bno_Stats(void)
+{
+    return &s_stats;
+}
+
+uint8_t Bno_Address(void)
+{
+    return s_addr;
+}
+
+/* ---- vectors (NVIC priority 4: below TIM2 and the Pi link) ------------------------------------ */
+void EXTI4_IRQHandler(void)
+{
+    HAL_GPIO_EXTI_IRQHandler(S2_IMU_INT_PIN);
+}
+
+void I2C1_EV_IRQHandler(void)
+{
+    HAL_I2C_EV_IRQHandler(&hi2c1);
+}
+
+void I2C1_ER_IRQHandler(void)
+{
+    HAL_I2C_ER_IRQHandler(&hi2c1);
+}
+
+void DMA1_Stream0_IRQHandler(void)
+{
+    HAL_DMA_IRQHandler(&hdma_i2c1_rx);
+}
+#endif /* RCWS_STAGE2 && !RCWS_HOST_TEST */
