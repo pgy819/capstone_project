@@ -124,7 +124,7 @@ static volatile uint8_t g_level_on = 0u;     /* boot = hold neutral; 's2 level o
 /* step test ('s2 step'): reference tilt injected into the leveller, response recorded at 250 Hz.
    TIM2 writes the buffer while st_state == 1; the thread reads it only when st_state is 2 or 3. */
 #define ST_MAX        1000u               /* 4 s at 250 Hz, 8 KB */
-#define ST_ABORT_RAD  0.13962634f         /* 8 deg tracking error -> abort, levelling off */
+#define ST_ABORT_RAD  0.20943951f         /* 12 deg tracking error -> abort, levelling off */
 static int16_t  st_buf[ST_MAX][4];        /* tilt r, tilt p, u r, u p [0.01 deg] */
 static volatile uint8_t  st_state;        /* 0 idle, 1 running, 2 done, 3 aborted */
 static volatile uint16_t st_n;
@@ -501,6 +501,56 @@ static void step_end(uint8_t st)
     st_state = st;
 }
 
+/* Limit-cycle guard. Hard shaking can kick the leveller into a large, self-sustained oscillation
+   (seen on the rig: +-20 deg command, ~1 Hz, not decaying): link play lowers the loop gain at small
+   amplitude, so a gain tuned on small steps is too high at large ones, and the 120 deg/s slew adds lag.
+   Signature: the command saturates on the disc and reverses direction (> 120 deg) again and again.
+   3 reversals within 3 s -> drop the controller state and ramp back to neutral; RUN restarts from 0. */
+#define OSC_FLIPS     3u
+#define OSC_WINDOW    1500u               /* ticks (3 s) */
+static float    osc_dir[2];
+static uint8_t  osc_have, osc_flips;
+static uint32_t osc_last_flip;
+static volatile uint32_t g_osc_resets;
+
+static void osc_reset(void)
+{
+    osc_have = 0u;
+    osc_flips = 0u;
+}
+
+static uint8_t osc_guard(void)
+{
+    if (!g_ctrl.saturated) {
+        return 0u;
+    }
+    const float n = sqrtf(g_ctrl.u[0] * g_ctrl.u[0] + g_ctrl.u[1] * g_ctrl.u[1]);
+    if (n < 1e-6f) {
+        return 0u;
+    }
+    const float dx = g_ctrl.u[0] / n, dy = g_ctrl.u[1] / n;
+    if (!osc_have) {
+        osc_have = 1u;
+        osc_dir[0] = dx; osc_dir[1] = dy;
+        return 0u;
+    }
+    if (dx * osc_dir[0] + dy * osc_dir[1] < -0.5f) {
+        if ((g_tick - osc_last_flip) > OSC_WINDOW) {
+            osc_flips = 0u;
+        }
+        osc_flips++;
+        osc_last_flip = g_tick;
+        osc_dir[0] = dx; osc_dir[1] = dy;
+        if (osc_flips >= OSC_FLIPS) {
+            osc_reset();
+            S2_CtrlReset(&g_ctrl);
+            g_osc_resets++;
+            return 1u;
+        }
+    }
+    return 0u;
+}
+
 /* after level_step(): record this tick's response, set the reference for the next one */
 static void step_tick(void)
 {
@@ -659,6 +709,7 @@ void Stage2_Tick(uint8_t estop)
             fabsf(g_goal[0] - S2_NEUTRAL) < 0.5f && fabsf(g_goal[1] - S2_NEUTRAL) < 0.5f &&
             fabsf(g_goal[2] - S2_NEUTRAL) < 0.5f) {
             S2_CtrlReset(&g_ctrl);
+            osc_reset();
             set_state(S2S_RUN);
         }
         break;
@@ -671,6 +722,10 @@ void Stage2_Tick(uint8_t estop)
         }
         level_step();
         step_tick();
+        if (g_state == S2S_RUN && osc_guard()) {
+            if (st_state == 1u) { step_end(3u); }
+            set_state(S2S_RAMP_IN);       /* back to neutral at the ramp speed, then RUN from u = 0 */
+        }
         break;
 
     case S2S_RAMP_OUT:
@@ -975,6 +1030,7 @@ static void print_stat(void)
     vput("  steps "); vput_i(t_steps[0]); vput(" "); vput_i(t_steps[1]); vput(" "); vput_i(t_steps[2]);
     vput("  flags "); vput_i(t_flags);
     vput("\r\n supply at boot V "); vput_f(g_vboot_dv / 10.0f, 1); vput("  low-voltage fault below V "); vput_f(g_vmin_dv / 10.0f, 1);
+    vput("\r\n limit-cycle resets "); vput_i((int32_t)g_osc_resets);
     vput("\r\n gains kp "); vput_f(g_cfg.kp, 3); vput(" ki "); vput_f(g_cfg.ki, 2); vput(" kd "); vput_f(g_cfg.kd, 4);
     vput("\r\n imu ");
     vput(g_imu_ok ? "ok" : "NOT OK");
@@ -1581,6 +1637,15 @@ void Stage2_Poll(void)
         if (b->recover_fail != seen_fail) {
             seen_fail = b->recover_fail;
             vput("[s2] imu recovery FAILED (#"); vput_i((int32_t)seen_fail); vput("), retrying every 1 s\r\n");
+        }
+    }
+    {
+        static uint32_t seen_osc = 0u;
+        if (g_osc_resets != seen_osc) {
+            seen_osc = g_osc_resets;
+            vput("[s2] limit cycle (command reversing at the +-20 deg limit): controller reset, back to neutral (#");
+            vput_i((int32_t)seen_osc);
+            vput(")\r\n");
         }
     }
     static uint8_t last_state = 0xFFu, last_fault = 0xFFu;

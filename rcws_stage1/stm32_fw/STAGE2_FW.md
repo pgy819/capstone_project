@@ -52,7 +52,7 @@ VS Code에서는 PlatformIO 사이드바 `rcws5 → General → Upload / Monitor
 | `s2 cal level` / `s2 cal tilt` | 장착 보정 2단계 |
 | `s2 cal yaw <deg>` | 플랫폼 x/y 축을 z축 기준으로 회전(autotune이 측정) |
 | `s2 trim id 3\|4\|5 <deg>` / `s2 trim <roll> <pitch>` | 수평 기준을 옮김 |
-| `s2 step r\|p <deg> [ms]` | RUN 중 기준 기울기 계단(0 → deg → 0), 250 Hz CSV 출력. 추종 오차 8° 초과 시 중단 |
+| `s2 step r\|p <deg> [ms]` | RUN 중 기준 기울기 계단(0 → deg → 0), 250 Hz CSV 출력. 추종 오차 12° 초과 시 중단 |
 | `s2 save` | 장착(yaw·trim 포함)·방향·게인을 플래시에 저장. NEUTRAL에서만 가능 |
 | `s2 log on\|off` | 20 Hz CSV(ms, roll, pitch, u_r, u_p, 스텝 3개, IMU age, flags). 입력이 안 보여도 `s2 log off`를 치고 Enter를 누르면 꺼짐 |
 | `s2 imu [on\|off\|init]`, `s2 i2c 100\|400`, `s2 scan`, `s2 setid`, `s2 center`, `s2 dirtest`, `s2 dir`, `s2 vmin`, `s2 cal tol` | 진단·설정 |

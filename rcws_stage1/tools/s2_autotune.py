@@ -25,7 +25,9 @@ import os
 import sys
 import time
 
-AMP_DEG = 3.0
+AMP_DEG = 3.0                   # axis alignment step
+SWEEP_AMP = 6.0                 # gain sweeps: large enough that link play does not hide the loop gain
+VERIFY_AMPS = (3.0, -3.0, 7.0, -7.0)
 HOLD_MS = 1200
 DT = 0.004                      # firmware records every 2nd 500 Hz tick
 SAFE = (0.0, 4.0, 0.0)          # gains used to (re)enter RUN
@@ -271,7 +273,7 @@ class Tuner:
         self.n = 0
         self.history = []
 
-    def measure(self, g, axes=("r", "p"), amps=(AMP_DEG,)):
+    def measure(self, g, axes=("r", "p"), amps=(SWEEP_AMP,)):
         set_gains(self.link, g)
         self.link.drain(1.5)
         worst = None
@@ -402,8 +404,8 @@ class Tuner:
         say("   -> Kp %.3f" % kp)
 
         g = (kp, ki, kd)
-        say("D) verify kp %.3f ki %.1f kd %.4f, both axes, both signs" % g)
-        m = self.measure(g, axes=("r", "p"), amps=(AMP_DEG, -AMP_DEG))
+        say("D) verify kp %.3f ki %.1f kd %.4f, both axes, +-3 and +-7 deg" % g)
+        m = self.measure(g, axes=("r", "p"), amps=VERIFY_AMPS)
         if m["pass"] and m["slow"]:
             m["pass"] = False
             m["why"] = "stable but does not settle within %.1f s" % (HOLD_MS / 1000.0)
@@ -513,7 +515,7 @@ class SimPort:
                 if k % 2 == 0:
                     i = k // 2
                     rows.append([round(math.degrees(v) * 100) for v in (meas[0], meas[1], self.u[0], self.u[1])])
-                    if abs(meas[ax] - sp[ax]) > math.radians(8):
+                    if abs(meas[ax] - sp[ax]) > math.radians(12):
                         status = "abort"
                         self.level = False
                         self.state = "NEUTRAL"
@@ -660,7 +662,7 @@ def main():
         tuner = Tuner(link, outdir, say)
         if a.check:
             g = g0 or SAFE
-            m = tuner.measure(g, amps=(AMP_DEG, -AMP_DEG))
+            m = tuner.measure(g, amps=VERIFY_AMPS)
         else:
             g, m = tuner.run()
         result = {"gains": g, "verify": {k: v for k, v in m.items()}}

@@ -1,0 +1,6 @@
+port COM3
+log folder C:\capstone_project\rcws_stage1\stage2_tune\20261130_043311
+BASE MUST STAY STILL. Hand near B1 (ESTOP). Ctrl-C stops.
+gains before: None
+STOPPED: no answer to 's2 stat' (wrong port, or the monitor still has it?)
+levelling left OFF (neutral). 's2 level on' to run with the gains above.
