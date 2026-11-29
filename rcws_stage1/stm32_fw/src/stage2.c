@@ -1127,8 +1127,10 @@ void Stage2_Poll(void)
                 run_command(s_line);
                 s_line_n = 0u;
             }
-        } else if (s_line_n < sizeof(s_line) - 1u) {
-            s_line[s_line_n++] = c;
+        } else if (c == 0x08 || c == 0x7F) {
+            if (s_line_n) { s_line_n--; }             /* backspace */
+        } else if (c >= 0x20 && c <= 0x7E && s_line_n < sizeof(s_line) - 1u) {
+            s_line[s_line_n++] = c;                  /* printable only: line noise at reset/port open is dropped */
         }
     }
     if (huart2.RxState == HAL_UART_STATE_READY) {
