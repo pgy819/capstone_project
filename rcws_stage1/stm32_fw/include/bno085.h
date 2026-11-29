@@ -54,7 +54,8 @@ uint8_t Bno_BuildSetFeature(uint8_t *buf, uint8_t seq, uint8_t report_id, uint32
 typedef struct {
     uint32_t packets, grv, gyro, i2c_err, restarts, cont_skipped;
     uint32_t recoveries, recover_fail, hub_resets;   /* automatic re-inits (Bno_Poll); hub 'reset complete' seen */
-    uint32_t last_reason;                            /* 1 = I2C errors in a row, 2 = no Game RV > 100 ms */
+    uint32_t last_reason;                            /* 1 = I2C errors in a row, 2 = no Game RV > 100 ms, 3 = IRQ storm */
+    uint32_t storms;                                 /* interrupt storms cut off by Bno_StormCheck */
     uint32_t last_age_ms, last_err_run;
 } BnoStats_t;
 
@@ -92,6 +93,9 @@ uint8_t Bno_Latest(BnoSample_t *out);
  * The last sample stays published meanwhile (the caller holds its command on the sample age).
  */
 void Bno_Poll(void);
+
+/** TIM2 hook: cuts off an interrupt storm on the IMU lines (thread starvation guard). */
+void Bno_StormCheck(void);
 
 /** Called from the blocking waits inside Bno_Init (weak no-op): keep other thread work alive. */
 void Bno_IdleHook(void);

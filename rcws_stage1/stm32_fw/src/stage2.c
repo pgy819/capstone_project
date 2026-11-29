@@ -479,16 +479,21 @@ void Stage2_Tick(uint8_t estop)
     g_tick++;
     g_ticks_in_state++;
 
-    /* thread-loop watchdog: no Stage2_Poll for 2 s -> record where it stopped (printed after a reset) */
+    Bno_StormCheck();
+
+    /* thread-loop watchdog: no Stage2_Poll for 5 s -> record where it stopped (printed after a reset);
+       Bno_Init can block ~3 s at worst, so 2 s gave false records */
     if (g_thread_hb != hb_seen) {
         hb_seen = g_thread_hb;
         hb_still = 0u;
-    } else if (++hb_still == 1000u && S2_CRASH->magic != S2_CRASH_MAGIC) {
+    } else if (++hb_still == 2500u && S2_CRASH->magic != S2_CRASH_MAGIC) {
         S2_CRASH->kind = 2u;
         S2_CRASH->where = g_where;
         S2_CRASH->state = (uint32_t)g_state;
         S2_CRASH->tick = g_tick;
-        S2_CRASH->pc = S2_CRASH->lr = S2_CRASH->cfsr = S2_CRASH->hfsr = S2_CRASH->bfar = 0u;
+        S2_CRASH->pc = Bno_Diag()->step;           /* kind 2: pc = Bno_Init step, lr = IMU storms */
+        S2_CRASH->lr = Bno_Stats()->storms;
+        S2_CRASH->cfsr = S2_CRASH->hfsr = S2_CRASH->bfar = 0u;
         S2_CRASH->magic = S2_CRASH_MAGIC;
     }
 
@@ -775,7 +780,13 @@ void Stage2_Init(void)
         char t[200];
         const uint32_t v[5] = { S2_CRASH->pc, S2_CRASH->lr, S2_CRASH->cfsr, S2_CRASH->hfsr, S2_CRASH->bfar };
         static const char *const nm[5] = { " PC=0x", " LR=0x", " CFSR=0x", " HFSR=0x", " BFAR=0x" };
-        strcpy(t, S2_CRASH->kind == 1u ? "PREVIOUS RUN: HardFault" : "PREVIOUS RUN: thread loop stuck > 2 s");
+        strcpy(t, S2_CRASH->kind == 1u ? "PREVIOUS RUN: HardFault" : "PREVIOUS RUN: thread loop stuck > 5 s");
+        if (S2_CRASH->kind == 2u) {
+            char x[24] = " imu_step=? storms=?";
+            x[10] = (char)('0' + (S2_CRASH->pc % 10u));
+            x[19] = (char)('0' + (S2_CRASH->lr > 9u ? 9u : S2_CRASH->lr));
+            strcat(t, x);
+        }
         for (int k = 0; k < 5 && S2_CRASH->kind == 1u; k++) {
             char h[9];
             for (int j = 0; j < 8; j++) { h[j] = hx[(v[k] >> (28 - 4 * j)) & 15u]; }
@@ -869,7 +880,7 @@ static void print_stat(void)
     vput(" grv "); vput_i((int32_t)b->grv); vput(" gyro "); vput_i((int32_t)b->gyro);
     vput(" i2c_err "); vput_i((int32_t)b->i2c_err); vput(" restarts "); vput_i((int32_t)b->restarts);
     vput(" recoveries "); vput_i((int32_t)b->recoveries); vput(" (fail "); vput_i((int32_t)b->recover_fail);
-    vput(", hub resets "); vput_i((int32_t)b->hub_resets); vput(")");
+    vput(", hub resets "); vput_i((int32_t)b->hub_resets); vput(", storms "); vput_i((int32_t)b->storms); vput(")");
     vput("\r\n bus frames "); vput_i((int32_t)s->frames); vput(" busy_skip "); vput_i((int32_t)s->skipped_busy);
     vput(" reads "); vput_i((int32_t)s->reads); vput(" ok "); vput_i((int32_t)s->read_ok); vput(" fail "); vput_i((int32_t)s->read_fail);
     const float cyc_us = (float)(SystemCoreClock / 1000000u);
@@ -1344,8 +1355,12 @@ void Stage2_Poll(void)
         if (b->recoveries != seen_rec) {
             seen_rec = b->recoveries;
             vput("[s2] imu recovered automatically (#"); vput_i((int32_t)seen_rec);
-            vput(b->last_reason == 1u ? ", reason: i2c errors in a row " : ", reason: no data for ");
-            if (b->last_reason == 1u) { vput_i((int32_t)b->last_err_run); } else { vput_i((int32_t)b->last_age_ms); vput(" ms"); }
+            if (b->last_reason == 3u) {
+                vput(", reason: I2C interrupt storm cut off");
+            } else {
+                vput(b->last_reason == 1u ? ", reason: i2c errors in a row " : ", reason: no data for ");
+                if (b->last_reason == 1u) { vput_i((int32_t)b->last_err_run); } else { vput_i((int32_t)b->last_age_ms); vput(" ms"); }
+            }
             vput(" | i2c_err "); vput_i((int32_t)b->i2c_err); vput(" grv "); vput_i((int32_t)b->grv);
             vput(" hub resets "); vput_i((int32_t)b->hub_resets); vput(")\r\n");
         }

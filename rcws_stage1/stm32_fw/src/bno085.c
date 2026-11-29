@@ -107,6 +107,8 @@ static volatile uint16_t s_err_run = 0u;     /* consecutive I2C errors */
 static volatile uint8_t  s_hub_reset = 0u;   /* 'reset complete' seen at run time */
 static uint32_t    s_last_recover_ms = 0u;
 static uint32_t    s_i2c_hz = 400000u;       /* Bno_SetI2cSpeed: 100 kHz for long / noisy wiring */
+static volatile uint32_t s_irq_count = 0u;   /* EXTI4 + I2C1 EV/ER + DMA1_S0 entries (storm detector) */
+static volatile uint8_t  s_storm = 0u;       /* storm cut off by Bno_StormCheck -> Bno_Poll re-inits */
 
 __attribute__((weak)) void Bno_IdleHook(void)
 {
@@ -265,9 +267,20 @@ static int read_packet_blocking(uint16_t *n)
     return 0;
 }
 
+static void imu_irqs_off(void)
+{
+    HAL_NVIC_DisableIRQ(S2_IMU_INT_IRQn);
+    HAL_NVIC_DisableIRQ(I2C1_EV_IRQn);
+    HAL_NVIC_DisableIRQ(I2C1_ER_IRQn);
+    HAL_NVIC_DisableIRQ(DMA1_Stream0_IRQn);
+}
+
 int Bno_Init(void)
 {
     GPIO_InitTypeDef g = {0};
+    imu_irqs_off();                              /* before touching anything: no callback can start a
+                                                    transfer on a peripheral that is being reset */
+    s_storm = 0u;
     dwt_enable();
     __HAL_RCC_GPIOB_CLK_ENABLE();
     __HAL_RCC_SYSCFG_CLK_ENABLE();
@@ -499,7 +512,7 @@ void Bno_Poll(void)
             const int32_t d = (int32_t)(DWT->CYCCNT - t_s);
             age_ms = (d > 0) ? (uint32_t)d / CYC_PER_MS : 0u;
         }
-        const uint8_t reason = (s_err_run >= 20u) ? 1u : ((age_ms > 100u) ? 2u : 0u);
+        const uint8_t reason = s_storm ? 3u : ((s_err_run >= 20u) ? 1u : ((age_ms > 100u) ? 2u : 0u));
         if (reason && (now - s_last_recover_ms) >= 1000u) {
             s_last_recover_ms = now;
             s_stats.last_reason = reason;
@@ -569,21 +582,41 @@ uint32_t Bno_I2cSpeed(void)
 /* ---- vectors (NVIC priority 4: below TIM2 and the Pi link) ------------------------------------ */
 void EXTI4_IRQHandler(void)
 {
+    s_irq_count++;
     HAL_GPIO_EXTI_IRQHandler(S2_IMU_INT_PIN);
 }
 
 void I2C1_EV_IRQHandler(void)
 {
+    s_irq_count++;
     HAL_I2C_EV_IRQHandler(&hi2c1);
 }
 
 void I2C1_ER_IRQHandler(void)
 {
+    s_irq_count++;
     HAL_I2C_ER_IRQHandler(&hi2c1);
 }
 
 void DMA1_Stream0_IRQHandler(void)
 {
+    s_irq_count++;
     HAL_DMA_IRQHandler(&hdma_i2c1_rx);
+}
+
+/* TIM2 (priority 2, above the IMU lines): a stuck I2C/EXTI interrupt re-firing endlessly starves the thread
+   loop and SysTick (HAL_GetTick stops, every timeout becomes infinite). Normal traffic is ~4 entries per
+   2 ms tick (200 Hz x 2 reports); far above that the IMU lines are switched off and Bno_Poll re-inits. */
+void Bno_StormCheck(void)
+{
+    static uint32_t last;
+    const uint32_t c = s_irq_count;
+    const uint32_t d = c - last;
+    last = c;
+    if (d > 200u && !s_storm) {
+        imu_irqs_off();
+        s_storm = 1u;
+        s_stats.storms++;
+    }
 }
 #endif /* RCWS_STAGE2 && !RCWS_HOST_TEST */
