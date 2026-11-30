@@ -1144,6 +1144,7 @@ CAM_VARIANTS = {   # v0.7 (user, 11-14: camera hard to fix) - six ways; coupons 
     "D": "열 고정 핀 4개 (인두로 핀 끝을 녹여 고정)",
     "E": "옆 홈에 아래에서 밀어 넣기 (나사·구멍 위치 무관)",
     "F": "양면 폼테이프 자리 + 위치 턱",
+    "G": "구멍 4개 M2 x 6 + 판 뒤 M2 너트, 옆 홈 없음 (11-30: E가 너무 빡빡함)",
 }
 
 
@@ -1179,6 +1180,20 @@ def cam_mount(cr, v):
                 cr = cr.union(cyl_z(0.5, zb - 1.5, zb + 1.5, xb - c, sg * (hw - 0.6)).intersect(
                     box(xb - c - 0.01, xb - c + 0.25, -50, 50, -50, 200)))
             cr = cr.cut(cyl_x(M2_PILOT_R, WEB_X0 - 1, xf + c + 1.3, bot - 1.4, sg * (hw - 0.6)))
+    elif v == "G":
+        # (user, 11-30) E was far too tight. Board sits on the 4 bosses, held by 4 x M2 x 6 through d2.6 holes into M2
+        # nuts in hex pockets in the web's back face (vertex up: self-supporting when the cradle prints top-down).
+        # Stack: PCB 1.0 + boss 0.3 + web left 0.7 = 2.0 + nut 1.6 = 3.6 < 6. No rails: the board goes in from the
+        # front; two small corner ledges under the bottom edge hold it while the screws go in.
+        for hy, hz in CAM_HOLES:
+            z = top + hz
+            cr = cr.union(cyl_x(2.2, WEB_X1 - 1.01, WEB_X1 + CAM_BOSS, z, hy))
+            cr = cr.cut(cyl_x(1.3, WEB_X0 - 1, WEB_X1 + 1, z, hy))
+            cr = cr.cut(hex_z(M2_POCKET_AF, 0, M2_POCKET_H, 0, 0).rotate((0, 0, 0), (0, 1, 0), 90)
+                        .translate((WEB_X0 - 0.01, hy, z)))
+        for sg in (1, -1):
+            ya, yb = sorted((sg * 8.5, sg * 12.0))
+            cr = cr.union(box(WEB_X1 - 0.01, xf - 0.3, ya, yb, bot - 1.5, bot - 0.3))
     elif v == "F":
         # two tape pads (0.7 deep, tape ~1 mm stands 0.3 proud like the bosses) + ledge under the board corners
         for sg in (1, -1):
@@ -1295,7 +1310,7 @@ def fasteners_tilt():
     top = H_TILT + CAM_LENS_FROM_TOP
     x_head = CAM_BACK_X + CAM_PCB
     pts = []
-    if CAM_MOUNT in "ABC":
+    if CAM_MOUNT in "ABCG":
         pts = [(hy, top + hz, x_head) for hy, hz in CAM_HOLES]
     elif CAM_MOUNT == "E":   # optional stop screws under the board's bottom edge, head in front of the lip
         pts = [(sg * (CAM_W / 2 - 0.6), top - CAM_H - 1.4, x_head + 0.15 + 1.25) for sg in (1, -1)]

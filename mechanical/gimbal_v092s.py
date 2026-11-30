@@ -16,6 +16,9 @@ Changes on top of v0.9.2
   4. Only the user's screws: M2 x 6, M2.5 x 8, M3 x 8 / 12 / 16 (+ M3 nuts). Cage bolts M3 x 10 -> M3 x 12 (ears 5 -> 7),
      camera stop screws M2 x 5 -> M2 x 6.
 
+Camera (user, 11-30): the slide-in rails (E) were far too tight -> mount G: 4 x M2 x 6 through the camera's own holes
+  into M2 nuts in hex pockets on the web's back face; no rails (board goes in from the front), 2 corner ledges.
+
 Laser (user, 11-30): an HW-493 laser module (PCB 19 x 15, d6 brass head along the board) rides on top of the camera.
   - Tilt cradle: a 2.2 mm roof plate across the side walls (the cradle prints roof-down, so the plate is the first
     layers) + 2 bosses under it with M3 nut pockets (open toward the camera, up in print).
@@ -52,6 +55,7 @@ g.AX_SLOT = 5.0          # ribbon gap over the hub: 2 -> 5 so the 5264 plug of t
 g.EAR_CLAMP = 7.0        # cage ears 5 -> 7: M3 x 12 = ear 7 + deck 5 (there is no M3 x 10)
 g.CAGE_BOLT_L = 12.0
 g.CAM_SCREW_L = 6.0      # camera stop screws M2 x 6 (there is no M2 x 5)
+g.CAM_MOUNT = "G"        # (user, 11-30) camera fixed by 4 x M2 x 6 + nuts; the slide-in rails (E) were too tight
 g.BASE_GAP = 75.0 if MODE == "top" else 55.0   # top: deck gap 55 -> 75: STM32 hangs between the top deck and the Pi stack; its lowest pins
                          # end 18 mm over the AI HAT+ (room for the jumpers on the Pi GPIO), its own plugged jumpers 8 mm over it
 g.LOWER_TOP = -g.DECK_T - g.BASE_GAP
@@ -545,7 +549,7 @@ SCREW_TABLE = {   # every screw of this variant, all from the user's stock (M2 x
     "M3 x 8": "driver frame -> top deck 2, laser holder -> cradle roof 2 = 4",
     "M3 nut": "lap joints 4, arms 4, laser holder 2 = 10",
     "M2.5 x 8": "Pi 4, FE-URT-1 4 = 8",
-    "M2 x 6": "camera stop 2 (mount E, optional)",
+    "M2 x 6": "camera 4 (mount G, + M2 nuts 4)",
     "horn screws": "servo accessory screws, unchanged (Pan 4, Tilt 2)",
 }
 
@@ -627,7 +631,8 @@ def export(P, res):
             ("나사", "M3 × 8", 4, "드라이버 받침틀 → 상판 2, 레이저 받침 → 크래들 2"),
             ("레이저", "HW-493 (650 nm)", 1, "카메라 위 레이저 받침, 케이블 타이 2개"),
             ("나사", "M2.5 × 8", 8, "Pi 4, FE-URT-1 4"),
-            ("나사", "M2 × 6", 2, "카메라 아래 멈춤 (선택)"),
+            ("나사", "M2 × 6", 4, "카메라 → 크래들 (보드 구멍 4개)"),
+            ("너트", "M2", 4, "크래들 판 뒤 육각 홈"),
             ("케이블 타이", "폭 4.8 이하", 1, "Tilt 서보 (받침판 아래 선도 같이 묶임)"),
             ("서보 케이블", "5264-3P (서보 동봉)", 2, f"드라이버→Pan 약 {res['cable_mm']['driver->Pan servo bus']} mm, Pan→Tilt 약 {res['cable_mm']['Pan->Tilt servo bus']} mm"),
             ("카메라 케이블", "300 mm (예산 250)", 1, f"경로 약 {res['cable_mm']['camera FPC']} mm"),
