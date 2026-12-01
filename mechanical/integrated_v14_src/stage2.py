@@ -618,7 +618,7 @@ def imu_nuts_bolts():
 
 
 # ============================================================================= plan B
-PB_PARTS = ["lower_deck", "top_deck", "pan_cage", "driver_frame", "turntable", "arm_servo", "arm_idle", "tilt_cradle", "laser_holder"]   # 11-30: + laser holder
+PB_PARTS = ["lower_deck", "top_deck", "pan_cage", "driver_frame", "turntable", "arm_servo", "arm_idle", "tilt_cradle"]
 PB_REFS = ["pan_servo", "tilt_servo", "pi5_stack", "nucleo_f401re", "fe_urt_1", "camera", "pan_horn", "tilt_horn",
            "fasteners_base", "fasteners_sa", "fasteners_pan", "fasteners_tilt", "laser_hw493"]
 

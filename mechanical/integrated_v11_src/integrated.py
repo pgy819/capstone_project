@@ -1,0 +1,545 @@
+"""Integrated Stage 1 + Stage 2, v1.0-I (user, 11-26).
+
+Idea: everything that does not need stabilising moves down into a fixed base housing; the 3-RRS platform carries
+only the pan/tilt gimbal (the Stage 1 parts already printed: turntable, pan cage, arms, tilt cradle) and the BNO055.
+
+  * Base housing H01 (204 x 210 x 49) under the lid H02 (the old S06 base plate, now a rounded rectangle without
+    feet). Inside: Pi 5 + AI HAT+ hung upside down from a tray H03 right under the lid (keeps the camera FPC inside
+    300 mm), Nucleo on the floor front-left, FE-URT-1 servo driver on the floor rear-right.
+  * Holes: Pi USB-C power cable + servo adapter cable in the rear wall, STM32 USB in the left wall. Vents: floor slots
+    under the Pi, slots in the front and rear walls; the lid's crank slots and centre hole let warm air out.
+  * Platform P01: Stage 2 platform without the plan B decks; the plate (5 mm, same as the Stage 1 top deck) takes
+    the pan servo directly: servo opening, cage pilot holes, camera FPC slot. The gimbal is turned -90 deg so the
+    pan cage hangs between legs 210 and 330. BNO055 sits on the 90 deg arm (top face, out of the turntable sweep),
+    two slots + nut rails in a 2.2 web.
+  * One cable spine: FPC, Pan/Tilt servo bus, IMU I2C and laser wires leave the platform near its centre and drop
+    through the lid's centre hole (r12) into the housing.
+  * Handles H04 bolt to the housing side walls (horizontal M3 x 8, tongue 2.2 + wall 2.2).
+  * Fasteners: every new joint is two ears + M3 x 8 + nut (side-entry nut slots in 45 deg corbels inside the walls).
+    Kept from Stage 1: cage -> plate M3 self-tap (the printed cage), Pi -> HAT standoffs M2.5 x 8.
+Stage 2 kinematics (RB, HS, A, L, RP, T_OFF) and the rods, cranks, sleeves, rings are unchanged (v0.6).
+
+v1.1-I (user, 11-26): the servo driver feeds every servo directly, so it moves to the centre: on the floor right under
+  the Pi (the Pi has to stay at the top centre for the camera FPC). The housing is 18 mm deeper (49 -> 67) so the
+  driver clears the AI HAT by 8 mm. Longest driver -> servo run 171 -> 105 mm (all three legs equal), driver -> spine
+  130 -> 49 mm. Floor vents move around the driver; the adapter-cable hole moves to the rear centre.
+"""
+import csv
+import json
+import math
+import os
+import shutil
+import sys
+
+import cadquery as cq
+import numpy as np
+import trimesh
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import stage2 as S                      # noqa: E402
+from stage2 import G, g, kin, box, cyl_z, to_leg  # noqa: E402
+
+VER = "i11"
+PKG = os.path.join(HERE, "integrated_v11_package")
+
+# ----------------------------------------------------------------------------- housing
+HX, HY = 102.0, 105.0                   # outer half sizes
+H_TOP = -S.BASE_T                       # housing rim = lid underside (-6)
+H_FLOOR_T, H_WALL = 3.0, 3.0
+H_FLOOR_TOP = -70.0                     # v1.1: 18 mm deeper - driver under the Pi
+H_BOT = H_FLOOR_TOP - H_FLOOR_T         # -55
+H_R = 14.0                              # corner radius
+IX, IY = HX - H_WALL, HY - H_WALL       # inner half sizes
+
+# corbels carrying the lid (z top = rim) and the tray: (x, y on the inner wall face, inward normal)
+LID_CORBELS = [(-60.0, IY, 0, -1), (60.0, IY, 0, -1), (50.0, -IY, 0, 1), (88.0, -IY, 0, 1),
+               (IX, 60.0, -1, 0), (-IX, 70.0, 1, 0)]
+TRAY_T, TRAY_EAR_T = 3.0, S.EAR_T
+TRAY_TOP = H_TOP - 3.5                  # M2.5 heads on the tray top stay under the lid
+TRAY_Z = (TRAY_TOP - TRAY_T, TRAY_TOP)
+TRAY_HW = 30.0
+TRAY_CORBELS = [(IX, 0.0, -1, 0), (-IX, 0.0, 1, 0)]
+CORBEL_HW, CORBEL_D, CORBEL_H = 6.0, 10.0, 12.0
+BOLT_IN = 5.0                           # bolt axis from the wall face
+
+# ----------------------------------------------------------------------------- Pi 5 (upside down under the tray)
+PI_L, PI_W = g.PI_L, g.PI_W
+PI_BOSS_H, PI_BOSS_R = 5.0, 3.8
+PI_BACK_Z = TRAY_Z[0] - PI_BOSS_H       # PCB back face (towards the tray)
+
+
+def pi_h(lx, ly, lz=0.0):
+    """Pi local (x along 85 PCIe->USB, y along 56 from the port edge, z up from the PCB back face) -> housing.
+    Upside down (180 deg about x): port edge at y = +28 facing the rear wall, camera connector next to the centre."""
+    return lx - PI_L / 2, PI_W / 2 - ly, PI_BACK_Z - lz
+
+
+def pi_box(lx0, lx1, ly0, ly1, lz0, lz1):
+    a, b = pi_h(lx0, ly0, lz0), pi_h(lx1, ly1, lz1)
+    return box(min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1]), min(a[2], b[2]), max(a[2], b[2]))
+
+
+def pi_model():
+    pcb = pi_box(0, PI_L, 0, PI_W, 0, g.PI_PCB)
+    stack = pi_box(2, PI_L - 20, 2, PI_W - 2, g.PI_PCB, g.PI_STACK_H)
+    usb = pi_box(PI_L - 20, PI_L + 3, 1, PI_W - 1, g.PI_PCB, g.PI_PCB + 16)
+    usbc = pi_box(g.PI_PORTS["USB-C"] - 4.5, g.PI_PORTS["USB-C"] + 4.5, -1.0, 7.0, g.PI_PCB, g.PI_PCB + 3.3)
+    m = pcb.union(stack).union(usb).union(usbc)
+    for lx, ly in g.PI_HOLES:
+        x, y, _ = pi_h(lx, ly)
+        m = m.cut(cyl_z(1.35, PI_BACK_Z - 5, PI_BACK_Z + 1, x, y))
+    return m
+
+
+PI_CAM = pi_h(48.0, 4.0, g.PI_PCB + 1.0)                       # CAM/DISP connector [VERIFY]
+PI_USBC = pi_h(g.PI_PORTS["USB-C"], 0.0, g.PI_PCB + 1.65)
+
+# ----------------------------------------------------------------------------- Nucleo (floor, front-left)
+NUC_SO = 10.0
+NUC_MID = H_FLOOR_TOP + NUC_SO + 0.75
+NUC_X0, NUC_Y0 = -16.0, -55.11          # housing x = X0 - y_board, y = x_board + Y0  -> x -96..-13.5, y -99..-29
+
+
+def nuc_h(xb, yb):
+    return NUC_X0 - yb, xb + NUC_Y0
+
+
+def nuc_box(x0, x1, y0, y1, z0, z1):
+    (xa, ya), (xb, yb) = nuc_h(x0, y0), nuc_h(x1, y1)
+    return box(min(xa, xb), max(xa, xb), min(ya, yb), max(ya, yb), NUC_MID + z0, NUC_MID + z1)
+
+
+def nucleo_model():
+    from gimbal_v092s import NUC_PCB, NUC_BLOCKS, NUC_HOLES
+    m = nuc_box(*NUC_PCB, -0.75, 0.75)
+    for b in NUC_BLOCKS:
+        m = m.union(nuc_box(*b))
+    for hx, hy in NUC_HOLES:
+        x, y = nuc_h(hx, hy)
+        m = m.cut(cyl_z(1.6, NUC_MID - 20, NUC_MID + 20, x, y))
+    return m
+
+
+NUC_USB = (*nuc_h(3.2, 81.5), NUC_MID + 0.75 + 2.0)
+
+# ----------------------------------------------------------------------------- servo driver (floor, rear-right)
+DRV_C = (0.0, 0.0)                      # v1.1: centre, under the Pi (equal runs to the three servos)
+DRV_SO = 3.0
+DRV_Z0 = H_FLOOR_TOP + DRV_SO
+DRV_HOLES = [(DRV_C[0] + sx * 24.4, DRV_C[1] + sy * 14.4) for sx in (-1, 1) for sy in (-1, 1)]
+
+
+def driver_model():
+    from gimbal_v092s import DRV_L, DRV_W, DRV_H
+    x, y = DRV_C
+    m = box(x - DRV_L / 2, x + DRV_L / 2, y - DRV_W / 2, y + DRV_W / 2, DRV_Z0, DRV_Z0 + 1.6)
+    m = m.union(box(x - DRV_L / 2, x + DRV_L / 2, y - DRV_W / 2 + 7, y + DRV_W / 2 - 7, DRV_Z0 + 1.6, DRV_Z0 + DRV_H - 1.5))
+    for hx, hy in DRV_HOLES:
+        m = m.cut(cyl_z(1.5, DRV_Z0 - 1, DRV_Z0 + 2, hx, hy))
+    return m
+
+
+# ----------------------------------------------------------------------------- holes in the walls
+REAR_USBC = (PI_USBC[0], PI_USBC[2], 15.0, 10.0)        # x, z, w, h  (plug overmould passes)
+REAR_DC = (20.0, H_FLOOR_TOP + 14.0, 12.0)              # x, z, d     (adapter cable, rear centre)
+LEFT_USB = (NUC_USB[1], NUC_USB[2], 13.0, 10.0)         # y, z, w, h  (mini USB plug)
+HANDLE_BOLTS = [(sy * 15.0, -16.0) for sy in (-1, 1)]   # (y, z) on the side walls
+
+
+def hull_outline(z0, z1, hx=HX, hy=HY, r=H_R):
+    return box(-hx, hx, -hy, hy, z0, z1).edges("|Z").fillet(r)
+
+
+def corbel(px, py, nx, ny, z_top):
+    """Block on the inner wall face: top 2.2 above a side-entry nut slot, 45 deg chamfer underneath."""
+    tx, ty = -ny, nx
+    def P(a, b):  # (inward, tangential) -> xy
+        return px + nx * a + tx * b, py + ny * a + ty * b
+    hw, d, h = CORBEL_HW, CORBEL_D, CORBEL_H
+    # profile in the (inward, z) plane, extruded along the tangent
+    prof = [(-H_WALL + 0.01, z_top), (d, z_top), (d, z_top - h), (-H_WALL + 0.01, z_top - h - d - H_WALL)]
+    wp = cq.Workplane("XZ").polyline(prof).close().extrude(-2 * hw).translate((0, -hw, 0))
+    ang = math.degrees(math.atan2(ny, nx))
+    blk = wp.rotate((0, 0, 0), (0, 0, 1), ang).translate((px, py, 0))
+    bx, by = P(BOLT_IN, 0)
+    zs1 = z_top - S.EAR_T
+    zs0 = zs1 - g.NUT_POCKET_H
+    af = g.NUT_POCKET_AF
+    slot = g.hex_z(af, zs0, zs1, 0, 0, rot=0).union(box(0, d + 1, -af / 2, af / 2, zs0, zs1))
+    slot = slot.rotate((0, 0, 0), (0, 0, 1), ang).translate((bx, by, 0))
+    blk = blk.cut(slot).cut(cyl_z(1.7, z_top - h + 1.0, z_top + 1, bx, by))
+    return blk, (bx, by)
+
+
+def housing():
+    h = hull_outline(H_BOT, H_TOP).cut(hull_outline(H_FLOOR_TOP, H_TOP + 1, IX, IY, H_R - H_WALL))
+    for px, py, nx, ny in LID_CORBELS:
+        h = h.union(corbel(px, py, nx, ny, H_TOP)[0])
+    for px, py, nx, ny in TRAY_CORBELS:
+        h = h.union(corbel(px, py, nx, ny, TRAY_Z[1] - TRAY_EAR_T)[0])
+    # Nucleo standoffs (M3 self-tap like Stage 1), driver standoffs (M3 self-tap)
+    from gimbal_v092s import NUC_HOLES
+    for hx, hy in NUC_HOLES:
+        x, y = nuc_h(hx, hy)
+        h = h.union(cyl_z(3.5, H_FLOOR_TOP - 0.01, H_FLOOR_TOP + NUC_SO, x, y))
+        h = h.cut(cyl_z(g.PILOT_R, H_BOT + 1.0, H_FLOOR_TOP + NUC_SO + 1, x, y))
+    for x, y in DRV_HOLES:
+        h = h.union(cyl_z(3.2, H_FLOOR_TOP - 0.01, DRV_Z0, x, y))
+        h = h.cut(cyl_z(g.PILOT_R, H_BOT + 1.0, DRV_Z0 + 1, x, y))
+    # rear wall: Pi USB-C cable, adapter cable
+    x, z, w, hh = REAR_USBC
+    h = h.cut(box(x - w / 2, x + w / 2, IY - 1, HY + 1, z - hh / 2, z + hh / 2).edges("|Y").fillet(2.5))
+    x, z, d = REAR_DC
+    h = h.cut(S.cyl_y(d / 2, IY - 1, HY + 1, x, z))
+    # left wall: STM32 USB
+    y, z, w, hh = LEFT_USB
+    h = h.cut(box(-HX - 1, -IX + 1, y - w / 2, y + w / 2, z - hh / 2, z + hh / 2).edges("|X").fillet(2.5))
+    # vents: floor slots under the Pi, rows in the front and rear walls
+    for k in range(9):          # v1.1: two rows beside the driver (it sits under the Pi now)
+        xv = -36.0 + 9.0 * k
+        for ya, yb in ((22.0, 36.0), (-36.0, -22.0)):
+            if ya < 0 and xv < -10.0:
+                continue            # under the Nucleo
+            h = h.cut(box(xv - 1.6, xv + 1.6, ya, yb, H_BOT - 1, H_FLOOR_TOP + 1).edges("|Z").fillet(1.55))
+    for k in range(10):
+        xv = -45.0 + 10.0 * k
+        if abs(xv - REAR_USBC[0]) < 12:
+            continue
+        h = h.cut(box(xv - 1.6, xv + 1.6, IY - 1, HY + 1, H_TOP - 24.0, H_TOP - 8.0).edges("|Y").fillet(1.55))
+    for k in range(8):
+        xv = -10.0 + 10.0 * k
+        h = h.cut(box(xv - 1.6, xv + 1.6, -HY - 1, -IY + 1, H_FLOOR_TOP + 4.0, H_FLOOR_TOP + 20.0).edges("|Y").fillet(1.55))
+    # handle joints: wall thinned to 2.2 from inside + nut wall on the inner face
+    for s in (-1, 1):
+        for y, z in HANDLE_BOLTS:
+            xi = s * IX
+            h = h.cut(S.g.cyl_x(4.6, *sorted((xi, xi - s * (H_WALL - S.EAR_T))), z, y))
+            xi2 = s * (HX - S.EAR_T)
+            af = g.NUT_POCKET_AF
+            ring = (cq.Workplane("YZ").polygon(6, (af + 2.4) / math.cos(math.pi / 6)).extrude(S.CRADLE_H)
+                    .cut(cq.Workplane("YZ").polygon(6, af / math.cos(math.pi / 6)).extrude(S.CRADLE_H)))
+            x0 = xi2 - S.CRADLE_H if s > 0 else xi2
+            h = h.union(ring.translate((x0, y, z)))
+            h = h.cut(S.g.cyl_x(1.7, *sorted((s * (HX + 1), s * (IX - 3))), z, y))
+    return h
+
+
+def lid():
+    """H02: the Stage 2 base plate as the housing lid (rounded rectangle, no feet, no plate handle ears)."""
+    b = hull_outline(-S.BASE_T, 0)
+    for i in range(3):
+        b = b.union(to_leg(S.cradle_leg(), i))
+        b = b.cut(to_leg(box(48.0, 80.0, 1.0, 21.0, -S.BASE_T - 1, 0.5).edges("|Z").fillet(4.0), i))
+        y0 = -g.SV_H - S.SV_CLR
+        b = b.cut(to_leg(cyl_z(5.5, -S.BASE_T - 1, 1, G.RB, y0 - S.WALL - 7.0), i))   # servo cable down
+    b = b.cut(cyl_z(12.0, -S.BASE_T - 1, 1))                                       # cable spine
+    for px, py, nx, ny in LID_CORBELS:
+        bx, by = corbel(px, py, nx, ny, H_TOP)[1]
+        b = b.cut(cyl_z(1.7, -S.BASE_T - 1, 1, bx, by)).cut(cyl_z(3.3, -S.BASE_T + S.EAR_T, 1, bx, by))
+    return b
+
+
+def tray():
+    """H03: beam wall to wall under the lid; the Pi stack hangs under it (bosses down when fitted)."""
+    t = box(-IX + 0.3, IX - 0.3, -TRAY_HW, TRAY_HW, *TRAY_Z).edges("|Z").fillet(4.0)
+    for s in (-1, 1):   # ends thinned to EAR_T over the corbels
+        t = t.cut(box(*sorted((s * (IX - 0.3) - s * (CORBEL_D + 1.0), s * (IX + 1))), -TRAY_HW - 1, TRAY_HW + 1,
+                      TRAY_Z[0] - 1, TRAY_Z[1] - TRAY_EAR_T))
+    for lx, ly in g.PI_HOLES:
+        x, y, _ = pi_h(lx, ly)
+        t = t.union(cyl_z(PI_BOSS_R, PI_BACK_Z, TRAY_Z[0] + 0.01, x, y))
+        t = t.cut(cyl_z(1.4, PI_BACK_Z - 1, TRAY_Z[1] + 1, x, y))
+        t = t.cut(cyl_z(2.6, PI_BACK_Z + 1.5, TRAY_Z[1] + 1, x, y))          # head seat: M2.5 x 8 reaches the HAT standoff
+    t = t.cut(cyl_z(12.0, TRAY_Z[0] - 1, TRAY_Z[1] + 1))                    # cable spine
+    cx, cy, _ = PI_CAM
+    t = t.cut(box(cx - 7.5, cx + 7.5, cy - 8.0, TRAY_HW + 1, TRAY_Z[0] - 1, TRAY_Z[1] + 1))   # FPC to the camera port
+    for px, py, nx, ny in TRAY_CORBELS:
+        bx, by = corbel(px, py, nx, ny, TRAY_Z[1] - TRAY_EAR_T)[1]
+        t = t.cut(cyl_z(1.7, TRAY_Z[0] - 1, TRAY_Z[1] + 1, bx, by))
+    return t
+
+
+def handle(s):
+    """H04: grip loop + vertical tongue 2.2 on the side wall (bolts horizontal). Prints grip down, tongue up."""
+    x0 = s * HX
+    xa, xb = sorted((x0, x0 + s * S.EAR_T))
+    tongue = box(xa, xb, -22.0, 22.0, -26.0, -9.0).edges("|X").fillet(3.0)
+    g0, g1 = sorted((x0 + s * S.EAR_T - s * 0.01, x0 + s * 46.0))
+    grip = box(g0, g1, -28.0, 28.0, -26.0, -16.0).edges("|Z").fillet(8.0)
+    w0, w1 = sorted((x0 + s * 10.0, x0 + s * 36.0))
+    grip = grip.cut(box(w0, w1, -22.0, 22.0, -27.0, -15.0).edges("|Z").fillet(6.0))
+    hdl = tongue.union(grip)
+    for y, z in HANDLE_BOLTS:
+        hdl = hdl.cut(S.g.cyl_x(1.7, xa - 1, xb + 1, z, y))
+    return hdl
+
+
+# ----------------------------------------------------------------------------- platform + gimbal
+GIMBAL_ROT = -90.0                      # gimbal x (pan cage long axis) -> platform -y: cage hangs between legs
+GIMBAL_PARTS = ["turntable", "pan_cage", "arm_servo", "arm_idle", "tilt_cradle"]
+GIMBAL_REFS = ["pan_servo", "tilt_servo", "camera", "pan_horn", "tilt_horn", "fasteners_pan", "fasteners_tilt"]
+
+
+def gim(shape):
+    return shape.rotate((0, 0, 0), (0, 0, 1), GIMBAL_ROT).translate((0, 0, S.PT_Z[1]))
+
+
+def gxy(x, y):
+    a = math.radians(GIMBAL_ROT)
+    return x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a)
+
+
+IMU_ANG = 100.0                         # along the 90 deg arm (the arm points at the ball, ~100 deg)
+IMU_R = 48.0
+IMU_HOLE_R = 30.0
+
+
+def imu_frame(shape):
+    return shape.rotate((0, 0, 0), (0, 0, 1), IMU_ANG).translate((IMU_R * math.cos(math.radians(IMU_ANG)),
+                                                                     IMU_R * math.sin(math.radians(IMU_ANG)), 0))
+
+
+def platform_i():
+    """P01: Stage 2 platform, plan B interface removed, pan-deck features added (in the gimbal frame, turned)."""
+    p = cyl_z(46.0, *S.PT_Z)
+    for i in range(3):
+        b = S.ball_local(i)
+        a = math.degrees(math.atan2(b[1], b[0]))
+        ln = float(np.hypot(b[0], b[1]))
+        p = p.union(box(0, ln, -14.0, 14.0, *S.PT_Z).rotate((0, 0, 0), (0, 0, 1), a))
+        p = p.union(S.at_ball(cyl_z(S.BOSS_R, 0, S.PT_Z[1]), i)).union(S.at_ball(S.boss_ears(), i))
+    for i in range(3):
+        p = p.cut(S.at_ball(S.cup_cutter(), i))
+    # pan servo opening, cage pilots, FPC + bus riser slot (same as the Stage 1 top deck, axial routing)
+    c = 0.4
+    cut = box(-g.SV_SHAFT_FROM_END - c, g.SV_L - g.SV_SHAFT_FROM_END + c, -g.SV_W / 2 - c, g.SV_W / 2 + c, -10, 10)
+    cut = cut.union(box(-g.AX_RISE_X - 2.8, -g.AX_RISE_X + 1.0, -g.FPC_W / 2 - 1, g.FPC_W / 2 + 1, -10, 10))
+    for sx, sy in g.CAGE_BOLTS:
+        cut = cut.union(cyl_z(g.PILOT_R, -10, 10, sx, sy))
+    p = p.cut(gim(cut.translate((0, 0, -5))))
+    # BNO055 on the arm: 2.2 web (pocket from below), slots + nut rails on the underside, wire hole inward
+    web0 = S.PT_Z[1] - S.EAR_T
+    L, W = S.BOARD[0] + 6.0, S.BOARD[1] + 4.0
+    pocket = box(-L / 2, L / 2, -W / 2, W / 2, S.PT_Z[0] - 1, web0)
+    af = g.M25_POCKET_AF
+    rails = None
+    slots = None
+    for sx in (-1, 1):
+        xa, xb = sorted((sx * S.SLOT_X[0], sx * S.SLOT_X[1]))
+        for sy in (-1, 1):
+            y0 = sy * af / 2
+            r = box(xa - 2.0, xb + 2.0, *sorted((y0, y0 + sy * 1.2)), web0 - S.CRADLE_H, web0 + 0.01)
+            rails = r if rails is None else rails.union(r)
+        sl = box(xa, xb, -S.SLOT_W / 2, S.SLOT_W / 2, S.PT_Z[0] - 1, S.PT_Z[1] + 1)
+        sl = sl.union(cyl_z(S.SLOT_W / 2, S.PT_Z[0] - 1, S.PT_Z[1] + 1, xa, 0)).union(cyl_z(S.SLOT_W / 2, S.PT_Z[0] - 1, S.PT_Z[1] + 1, xb, 0))
+        slots = sl if slots is None else slots.union(sl)
+    p = p.cut(imu_frame(pocket)).union(imu_frame(rails)).cut(imu_frame(slots))
+    hx_, hy_ = IMU_HOLE_R * math.cos(math.radians(IMU_ANG)), IMU_HOLE_R * math.sin(math.radians(IMU_ANG))
+    p = p.cut(cyl_z(3.5, S.PT_Z[0] - 1, S.PT_Z[1] + 1, hx_, hy_))
+    return p
+
+
+def bno_on_platform():
+    bx, by = S.BOARD[0] / 2, S.BOARD[1] / 2
+    m = box(-bx, bx, -by, by, S.PT_Z[1], S.PT_Z[1] + 1.6).union(box(-6, 6, -6, 6, S.PT_Z[1] + 1.6, S.PT_Z[1] + 4.6))
+    return imu_frame(m)
+
+
+def planb(name):
+    return S.planb_shape(name)
+
+
+# ----------------------------------------------------------------------------- assembly
+def parts_local():
+    P = {}
+    P["housing"] = (housing(), True, "base")
+    P["lid"] = (lid(), True, "base")
+    P["tray"] = (tray(), True, "base")
+    for k, s in enumerate((-1, 1)):
+        P[f"handle_{k + 1}"] = (handle(s), True, "base")
+    P["pi5stack"] = (pi_model(), False, "base")
+    P["nucleo"] = (nucleo_model(), False, "base")
+    P["driver"] = (driver_model(), False, "base")
+    for i in range(3):
+        P[f"strap_{i + 1}"] = (to_leg(S.bar_leg(), i), True, "base")
+        P[f"servo_{i + 3}"] = (to_leg(S.servo_leg(), i), False, "base")
+        P[f"crank_{i + 1}"] = (S.crank_leg0(), True, f"crank{i}")
+        P[f"horn_{i + 3}"] = (S.horn_leg(), False, f"crank{i}")
+        P[f"pin_{i + 1}"] = (S.pin_leg0(), False, f"crank{i}")
+        P[f"cap_{i + 1}"] = (S.cap_leg0(), True, f"crank{i}")
+        P[f"rod_{i + 1}"] = (S.rod_local(), True, f"rod{i}")
+        P[f"ring_{i + 1}"] = (S.at_ball(S.ring_local(), i), True, "platform")
+    P["platform"] = (platform_i(), True, "platform")
+    P["bno055"] = (bno_on_platform(), False, "platform")
+    for n in GIMBAL_PARTS + GIMBAL_REFS:
+        P["g_" + n] = (gim(planb(n)), n in GIMBAL_PARTS, "platform")
+    return P
+
+
+EXPECTED = {("servo", "horn"), ("horn", "crank"), ("crank", "pin"), ("pin", "cap"), ("crank", "cap"),
+            ("platform", "ring"), ("lid", "servo"), ("lid", "strap"), ("lid", "housing"), ("housing", "handle"),
+            ("housing", "tray"), ("tray", "pi5stack"), ("housing", "nucleo"), ("housing", "driver"),
+            ("platform", "bno055"), ("platform", "g_pan_cage"), ("platform", "g_pan_servo"),
+            ("g_pan_cage", "g_pan_servo")}
+
+
+def kind(n):
+    return n if n.startswith("g_") else n.split("_")[0]
+
+
+FAILED = []
+
+
+def checks(P, M):
+    """Pairs that move against each other (crank / rod groups vs everything, base vs platform) over the sweep."""
+    skip = {n for n in P if n.startswith("g_") and n not in ("g_pan_cage", "g_pan_servo")}
+    worst = {}
+    poses = [(0.0, 0.0)] + [(t, az) for t in (10.0, 15.0, 20.0) for az in range(0, 360, 30)]
+    for tilt, az in poses:
+        roll, pitch = math.radians(tilt) * math.cos(math.radians(az)), math.radians(tilt) * math.sin(math.radians(az))
+        for dz in ((0.0,) if tilt else (-3.0, 0.0, 3.0)):
+            T = S.frames(kin.pose(G, roll, pitch, dz))
+            placed = {n: M[n].copy().apply_transform(T[P[n][2]]) for n in P if n not in skip}
+            names = list(placed)
+            for a in range(len(names)):
+                for b in range(a + 1, len(names)):
+                    na, nb = names[a], names[b]
+                    ga, gb = P[na][2], P[nb][2]
+                    if ga == gb:
+                        continue
+                    if not (ga.startswith(("crank", "rod")) or gb.startswith(("crank", "rod")) or {ga, gb} == {"base", "platform"}):
+                        continue
+                    A, B = placed[na], placed[nb]
+                    if np.any(A.bounds[1] < B.bounds[0]) or np.any(B.bounds[1] < A.bounds[0]):
+                        continue
+                    try:
+                        v = trimesh.boolean.intersection([A, B], engine="manifold").volume
+                    except Exception:
+                        FAILED.append(f"{na} x {nb}")
+                        continue
+                    key = f"{na} x {nb}"
+                    if v > worst.get(key, (0.0,))[0] + 1e-6:
+                        worst[key] = (round(float(v), 3), tilt, az, dz)
+    return worst
+
+
+def static_overlaps(P, M):
+    """Base parts against each other (fixed assembly) - only the expected contacts may overlap."""
+    base = [n for n in P if P[n][2] == "base"]
+    out = {}
+    for a in range(len(base)):
+        for b in range(a + 1, len(base)):
+            A, B = M[base[a]], M[base[b]]
+            if np.any(A.bounds[1] < B.bounds[0]) or np.any(B.bounds[1] < A.bounds[0]):
+                continue
+            v = trimesh.boolean.intersection([A, B], engine="manifold").volume
+            if v > 1e-3:
+                out[f"{base[a]} x {base[b]}"] = round(float(v), 3)
+    return out
+
+
+def polylen(pts):
+    return float(sum(np.linalg.norm(np.subtract(b, a)) for a, b in zip(pts, pts[1:])))
+
+
+def fpc_route(q):
+    """Camera -> riser (Stage 1 axial routing, gimbal frame) -> under the platform -> lid hole -> Pi CAM port."""
+    up = g.cable_routes_axial()["camera FPC"]
+    upper = up[:9]                                  # ends at the riser bottom, under the deck
+    T = S.frames(q)["platform"]
+    a = math.radians(GIMBAL_ROT)
+    Rg = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+    up_b = [tuple((T @ np.r_[Rg @ np.array(p) + [0, 0, S.PT_Z[1]], 1.0])[:3]) for p in upper]
+    rx, ry, rz = up_b[-1]
+    lower = [(rx, ry, rz - 10.0), (0.0, 0.0, 6.0), (0.0, 0.0, -8.0), (PI_CAM[0], PI_CAM[1] - 4.0, PI_CAM[2] - 3.0), PI_CAM]
+    return polylen(up_b), up_b + lower
+
+
+def build_viewer_meshes(P, M):
+    out = os.path.join(HERE, "viewer_meshes_i")
+    if os.path.exists(out):
+        shutil.rmtree(out)
+    os.makedirs(out)
+    meta = {}
+    for n, m in M.items():
+        m.export(os.path.join(out, n + ".stl"))
+        meta[n] = {"group": P[n][2], "printed": P[n][1]}
+    json.dump(meta, open(os.path.join(out, "meta.json"), "w"))
+
+
+PRINT_NAMES = {"housing": "H01_housing", "lid": "H02_lid", "tray": "H03_pi_tray", "handle_1": "H04_handle",
+               "platform": "P01_platform", "crank_1": "S01_crank", "rod_1": "S02_rod", "ring_1": "S03_ring",
+               "strap_1": "S04_strap", "cap_1": "S09_pin_sleeve"}
+PRINT_QTY = {"housing": 1, "lid": 1, "tray": 1, "handle_1": 2, "platform": 1, "crank_1": 3, "rod_1": 3, "ring_1": 3,
+             "strap_1": 3, "cap_1": 3}
+
+
+def print_orient(n, s):
+    if n == "tray":
+        return s.rotate((0, 0, 0), (1, 0, 0), 180)       # bosses up
+    if n == "platform":
+        return s.rotate((0, 0, 0), (1, 0, 0), 180)       # top face on the bed
+    if n.startswith("handle"):
+        return s                                         # grip on the bed, tongue up
+    return S.print_orient(n, s)
+
+
+def main():
+    if os.path.exists(PKG):
+        shutil.rmtree(PKG)
+    for d in ("01_CATIA/parts", "01_CATIA/reference", "02_PRINT", "03_DOCS"):
+        os.makedirs(os.path.join(PKG, d), exist_ok=True)
+    P = parts_local()
+    q0 = kin.pose(G, 0, 0)
+    T0 = S.frames(q0)
+    asm = cq.Assembly(name="integrated_v11")
+    for n, (s, printed, grp) in P.items():
+        placed = S.shape_at(s, T0[grp])
+        asm.add(placed, name=n, color=cq.Color(0.85, 0.55, 0.2) if printed else cq.Color(0.6, 0.6, 0.65))
+        if not n.startswith("g_"):
+            cq.exporters.export(placed, os.path.join(PKG, "01_CATIA", "parts" if printed else "reference", n + ".step"))
+    asm.save(os.path.join(PKG, "01_CATIA", "integrated_v11_assembly.step"))
+    rows = []
+    for n, cnt in PRINT_QTY.items():
+        s = P[n][0]
+        if n.startswith("ring"):
+            s = S.ring_local()
+        if n.startswith("strap"):
+            s = S.bar_leg()
+        s = print_orient(n, s)
+        bb = s.val().BoundingBox()
+        s = s.translate((-bb.center.x, -bb.center.y, -bb.zmin))
+        cq.exporters.export(s, os.path.join(PKG, "02_PRINT", PRINT_NAMES[n] + ".stl"), tolerance=0.03, angularTolerance=0.1)
+        sz = S.bed_fit(s)
+        rows.append([PRINT_NAMES[n], cnt, sz, all(a <= b for a, b in zip(sz, S.BED)), round(s.val().Volume() / 1000, 1)])
+    with open(os.path.join(PKG, "02_PRINT", "print_list.csv"), "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["file", "qty", "size_mm", "fits_220x220x200", "volume_cm3"])
+        w.writerows(rows)
+    M = {n: S.to_mesh(s, 0.05 if n.startswith(("rod", "ring", "platform", "crank")) else 0.1) for n, (s, _, _) in P.items()}
+    res = {"print": rows}
+    res["non_watertight"] = [n for n, m in M.items() if not m.is_watertight]
+    res["multi_solid"] = [n for n, (sh, pr, _) in P.items() if pr and len(sh.solids().vals()) != 1]
+    fp = {}
+    for tilt, az in [(0, 0)] + [(20, a) for a in range(0, 360, 45)]:
+        roll, pitch = math.radians(tilt) * math.cos(math.radians(az)), math.radians(tilt) * math.sin(math.radians(az))
+        for dz in (-3.0, 0.0, 3.0):
+            L_up, pts = fpc_route(kin.pose(G, roll, pitch, dz))
+            fp[f"{tilt}/{az}/{dz}"] = round(polylen(pts), 1)
+    res["fpc_mm"] = {"home": fp["0/0/0.0"], "max": max(fp.values()), "min": min(fp.values()), "cable": 300.0}
+    res["static_overlaps"] = static_overlaps(P, M)
+    res["interference"] = checks(P, M)
+    res["failed_pairs"] = sorted(set(FAILED))
+    res["unexpected"] = {k: v for k, v in res["interference"].items()
+                         if not any({kind(k.split(" x ")[0]), kind(k.split(" x ")[1])} == set(e) for e in EXPECTED)}
+    res["unexpected_static"] = {k: v for k, v in res["static_overlaps"].items()
+                                if not any({kind(k.split(" x ")[0]), kind(k.split(" x ")[1])} == set(e) for e in EXPECTED)}
+    json.dump(res, open(os.path.join(PKG, "03_DOCS", "checks_i11.json"), "w"), indent=1, ensure_ascii=False, default=str)
+    build_viewer_meshes(P, M)
+    shutil.make_archive(PKG, "zip", PKG)
+    print(json.dumps({k: v for k, v in res.items() if k not in ("interference", "static_overlaps")}, indent=1, ensure_ascii=False, default=str))
+
+
+if __name__ == "__main__":
+    main()

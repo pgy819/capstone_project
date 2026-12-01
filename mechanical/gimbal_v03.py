@@ -49,6 +49,7 @@ CAM_W, CAM_H, CAM_PCB = 25.0, 24.0, 1.0  # Camera Module 3 Wide [VERIFY holes/le
 CAM_LENS_D, CAM_LENS_H = 8.5, 11.4
 CAM_LENS_FROM_TOP = 9.46
 CAM_HOLES = [(-10.5, -2.0), (10.5, -2.0), (-10.5, -14.5), (10.5, -14.5)]
+CAM_CORNER_Z = -22.0                      # (user, 12-02) lower holes at the board corners: slot -14.5 .. -22
 FPC_W = 16.0                             # camera-end FPC width (15-pin)
 
 PI_L, PI_W, PI_PCB = 85.0, 56.0, 1.6
@@ -1186,11 +1187,24 @@ def cam_mount(cr, v):
         # Stack: PCB 1.0 + boss 0.3 + web left 0.7 = 2.0 + nut 1.6 = 3.6 < 6. No rails: the board goes in from the
         # front; two small corner ledges under the bottom edge hold it while the screws go in.
         for hy, hz in CAM_HOLES:
+            # (user, 12-02) the board's holes sit at its 4 corners: the lower pair is a vertical slot from the
+            # Camera-v2 spacing (12.5) down to the corner (top - 22), boss, through slot and nut channel alike
             z = top + hz
-            cr = cr.union(cyl_x(2.2, WEB_X1 - 1.01, WEB_X1 + CAM_BOSS, z, hy))
-            cr = cr.cut(cyl_x(1.3, WEB_X0 - 1, WEB_X1 + 1, z, hy))
-            cr = cr.cut(hex_z(M2_POCKET_AF, 0, M2_POCKET_H, 0, 0).rotate((0, 0, 0), (0, 1, 0), 90)
-                        .translate((WEB_X0 - 0.01, hy, z)))
+            z2 = top + (CAM_CORNER_Z if hz < -10 else hz)
+            za, zb = sorted((z, z2))
+            slot = zb - za > 0.01
+            cr = cr.union(cyl_x(2.2, WEB_X1 - 1.01, WEB_X1 + CAM_BOSS, za, hy))
+            cr = cr.cut(cyl_x(1.3, WEB_X0 - 1, WEB_X1 + 1, za, hy))
+            if slot:
+                cr = cr.union(cyl_x(2.2, WEB_X1 - 1.01, WEB_X1 + CAM_BOSS, zb, hy)).union(
+                    box(WEB_X1 - 1.01, WEB_X1 + CAM_BOSS, hy - 2.2, hy + 2.2, za, zb))
+                cr = cr.cut(cyl_x(1.3, WEB_X0 - 1, WEB_X1 + 1, zb, hy)).cut(
+                    box(WEB_X0 - 1, WEB_X1 + 1, hy - 1.3, hy + 1.3, za, zb))
+            for zz in ((za, zb) if slot else (za,)):
+                cr = cr.cut(hex_z(M2_POCKET_AF, 0, M2_POCKET_H, 0, 0).rotate((0, 0, 0), (0, 1, 0), 90)
+                            .translate((WEB_X0 - 0.01, hy, zz)))
+            if slot:
+                cr = cr.cut(box(WEB_X0 - 0.01, WEB_X0 + M2_POCKET_H, hy - M2_POCKET_AF / 2, hy + M2_POCKET_AF / 2, za, zb))
         for sg in (1, -1):
             ya, yb = sorted((sg * 8.5, sg * 12.0))
             cr = cr.union(box(WEB_X1 - 0.01, xf - 0.3, ya, yb, bot - 1.5, bot - 0.3))

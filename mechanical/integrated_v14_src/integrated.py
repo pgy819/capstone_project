@@ -291,7 +291,7 @@ def handle(s):
 
 # ----------------------------------------------------------------------------- platform + gimbal
 GIMBAL_ROT = -90.0                      # gimbal x (pan cage long axis) -> platform -y: cage hangs between legs
-GIMBAL_PARTS = ["turntable", "pan_cage", "arm_servo", "arm_idle", "tilt_cradle", "laser_holder"]   # 11-30: + laser
+GIMBAL_PARTS = ["turntable", "pan_cage", "arm_servo", "arm_idle", "tilt_cradle"]
 GIMBAL_REFS = ["pan_servo", "tilt_servo", "camera", "pan_horn", "tilt_horn", "fasteners_pan", "fasteners_tilt", "laser_hw493"]
 
 

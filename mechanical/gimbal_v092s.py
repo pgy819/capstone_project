@@ -19,6 +19,11 @@ Changes on top of v0.9.2
 Camera (user, 11-30): the slide-in rails (E) were far too tight -> mount G: 4 x M2 x 6 through the camera's own holes
   into M2 nuts in hex pockets on the web's back face; no rails (board goes in from the front), 2 corner ledges.
 
+Laser b (user, 11-30): the bolted holder (P12) looked like hard work to fit -> removed. The cradle roof (3 mm) IS the
+  seat: the board drops into a 1.2 mm channel along x, 2 cable ties through 2 pairs of slots hold board + head, a
+  through slot under the header for down-pointing pins. No bolts, one part fewer. Laser axis 24.4 mm above the camera.
+  (The text below describes the first, bolted version.)
+
 Laser (user, 11-30): an HW-493 laser module (PCB 19 x 15, d6 brass head along the board) rides on top of the camera.
   - Tilt cradle: a 2.2 mm roof plate across the side walls (the cradle prints roof-down, so the plate is the first
     layers) + 2 bosses under it with M3 nut pockets (open toward the camera, up in print).
@@ -64,58 +69,38 @@ gp.configure()           # v0.9.2 variant (axial); DISC_Z0 and H_TILT follow AX_
 # ----------------------------------------------------------------------------- laser (user, 11-30)
 LZ_PCB = (19.0, 15.0, 1.6)                 # HW-493 board (shop data 19 x 15) [VERIFY]
 LZ_HEAD = (3.0, 13.0, 3.0)                 # brass head radius, length, protrusion past the board front [VERIFY]
-LZ_ROOF_T, LZ_BASE_T = 2.2, 2.2            # cradle roof / holder base (M3 x 8 passes 4.4)
-LZ_BOLT_X, LZ_BOLT_Y, LZ_SLOT = -8.5, 11.5, 1.0   # bolts at (x, +-y); holder slots +-1 mm along x (yaw trim)
-LZ_BOSS_H = 3.0                            # boss under the roof: M3 nut pocket 3.0 deep (nut 2.4)
-LZ_FRONT = 4.0                             # holder base / board front edge at x = +4 (lens front is at x 5.4)
-LZ_GUIDE = (0.3, 1.4, 2.0)                 # PCB guide: clearance, wall width, height
-LZ_TIES = (-14.5, 0.0)                     # cable-tie slot centres along x
+LZ_ROOF_T = 3.0                            # (11-30 b) roof = laser seat, one piece with the cradle (no holder, no bolts)
+LZ_POCKET = (1.2, 0.3)                     # board channel in the roof top: depth, side clearance
+LZ_FRONT = 4.0                             # board front edge at x = +4 (lens front is at x 5.4); roof reaches it
+LZ_TIES = (-11.0, 2.0)                     # cable-tie slot centres along x (behind the web / in front of the walls)
+LZ_PINSLOT = (-15.8, -12.8, 4.5)           # through slot under the header, in case the pins point down: x0, x1, half y
 
 
 def lz_z():
-    """roof top, holder top (= board underside), laser axis height in the tilt frame."""
+    """roof top, board underside, laser axis height in the tilt frame."""
     z_roof = g.H_TILT + g.CRADLE_HALF_Z + LZ_ROOF_T
-    z_base = z_roof + LZ_BASE_T
+    z_base = z_roof - LZ_POCKET[0]
     return z_roof, z_base, z_base + LZ_PCB[2] + LZ_HEAD[0]
 
 
 def cradle_laser_mod(cr):
-    """Roof plate over the side walls + 2 nut bosses under it (between the walls, above the camera)."""
+    """(11-30 b) Roof over the side walls = the laser seat: a 1.2 deep channel the board drops into (keeps it parallel to
+    the camera), 2 pairs of cable-tie slots, a through slot under the header. The cradle prints roof-down, so the
+    channel and slots are simple openings in the first layers; nothing to bolt."""
     z1 = g.H_TILT + g.CRADLE_HALF_Z
-    roof = g.box(g.CRADLE_X0, g.CRADLE_X1, -g.CRADLE_HALF_Y, g.CRADLE_HALF_Y, z1 - 0.01, z1 + LZ_ROOF_T)
-    cr = cr.union(roof.edges("|Z").fillet(1.5))
-    for sy in (-1, 1):
-        x, y = LZ_BOLT_X, sy * LZ_BOLT_Y
-        boss = g.cyl_z(4.2, z1 - LZ_BOSS_H, z1 + 0.01, x, y).intersect(
-            g.box(-50, 50, -(g.CRADLE_HALF_Y - 0.01), g.CRADLE_HALF_Y - 0.01, -50, 300))
-        cr = cr.union(boss)
-        cr = cr.cut(g.hex_z(g.NUT_POCKET_AF, z1 - LZ_BOSS_H - 0.01, z1, x, y, 90.0))
-        cr = cr.cut(g.cyl_z(1.7, z1 - LZ_BOSS_H - 1, z1 + LZ_ROOF_T + 1, x, y))
-    return cr
-
-
-def laser_holder():
-    z_roof, z_base, _ = lz_z()
+    z_roof, _, _ = lz_z()
     lx, ly, lt = LZ_PCB
-    x0 = max(g.CRADLE_X0, LZ_FRONT - lx)                      # base length = roof (board hangs out at the back)
-    b = g.box(x0, LZ_FRONT, -(LZ_BOLT_Y + 3.5), LZ_BOLT_Y + 3.5, z_roof, z_base).edges("|Z").fillet(2.0)
-    c, gw, gh = LZ_GUIDE
-    for sy in (-1, 1):                                        # PCB side guides
-        ya, yb = sorted((sy * (ly / 2 + c), sy * (ly / 2 + c + gw)))
-        b = b.union(g.box(x0 + 1.0, LZ_FRONT, ya, yb, z_base - 0.01, z_base + gh))
-    for sy in (-1, 1):                                        # bolt slots along x (yaw trim)
-        y = sy * LZ_BOLT_Y
-        sl = g.box(LZ_BOLT_X - LZ_SLOT, LZ_BOLT_X + LZ_SLOT, y - 1.7, y + 1.7, z_roof - 1, z_base + 1)
-        sl = sl.union(g.cyl_z(1.7, z_roof - 1, z_base + 1, LZ_BOLT_X - LZ_SLOT, y)).union(
-            g.cyl_z(1.7, z_roof - 1, z_base + 1, LZ_BOLT_X + LZ_SLOT, y))
-        b = b.cut(sl)
-    yt = ly / 2 + c + gw + 1.2                                # tie slots just outside the guides
+    d, c = LZ_POCKET
+    roof = g.box(g.CRADLE_X0, LZ_FRONT, -g.CRADLE_HALF_Y, g.CRADLE_HALF_Y, z1 - 0.01, z_roof)
+    cr = cr.union(roof.edges("|Z").fillet(1.5))
+    cr = cr.cut(g.box(g.CRADLE_X0 - 1, LZ_FRONT + 1, -(ly / 2 + c), ly / 2 + c, z_roof - d, z_roof + 1))   # board channel
+    yt = ly / 2 + c + 1.8
     for xt in LZ_TIES:
-        xt = min(max(xt, x0 + 2.5), LZ_FRONT - 2.5)
         for sy in (-1, 1):
-            b = b.cut(g.box(xt - 1.5, xt + 1.5, sy * yt - 1.0, sy * yt + 1.0, z_roof - 1, z_base + 1))
-        b = b.cut(g.box(xt - 1.5, xt + 1.5, -yt - 1.0, yt + 1.0, z_roof - 1, z_roof + 1.2))   # tie channel underneath
-    return b
+            cr = cr.cut(g.box(xt - 1.6, xt + 1.6, sy * yt - 1.1, sy * yt + 1.1, z1 - 1, z_roof + 1))
+    x0, x1, hy = LZ_PINSLOT
+    cr = cr.cut(g.box(x0, x1, -hy, hy, z1 - 1, z_roof + 1))
+    return cr
 
 
 def laser_model():
@@ -409,7 +394,6 @@ def build():
     P["arm_servo"] = (arm_servo_mod(arm_s), True, "pan")
     P["arm_idle"] = (arm_i, True, "pan")
     P["tilt_cradle"] = (cradle_laser_mod(parts["tilt_cradle"][0]), True, "tilt")
-    P["laser_holder"] = (laser_holder(), True, "tilt")
     for n in ("pan_servo", "pi5_stack"):
         P[n] = (parts[n][0], False, "base")
     P["nucleo_f401re"] = (nucleo_model(), False, "base")
@@ -440,7 +424,7 @@ EXPECTED = {
     ("tilt_cradle", "camera"), ("arm_idle", "tilt_cradle"), ("turntable", "arm_servo"), ("turntable", "arm_idle"),
     ("pan_horn", "fasteners_pan"), ("turntable", "fasteners_pan"), ("arm_servo", "fasteners_pan"), ("arm_idle", "fasteners_pan"),
     ("camera", "fasteners_tilt"), ("tilt_cradle", "fasteners_tilt"),
-    ("tilt_cradle", "laser_holder"), ("laser_holder", "laser_hw493"),
+    ("tilt_cradle", "laser_hw493"),
     ("pi5_stack", "fasteners_base"), ("lower_deck", "fasteners_base"), ("top_deck", "fasteners_base"), ("pan_cage", "fasteners_base"),
     ("fe_urt_1", "fasteners_sa"), ("driver_frame", "fasteners_sa"), ("top_deck", "fasteners_sa"),
     ("nucleo_f401re", "fasteners_sa"), ("nucleo_f401re", "keepout STM32 jumper plugs"), ("fasteners_sa", "keepout STM32 jumper plugs"),
@@ -497,7 +481,7 @@ def checks(P, K):
     assert min(free) <= -g.PAN_SOFT_LIMIT and max(free) >= g.PAN_SOFT_LIMIT, "cables block the pan range"
     res["cable_vs_fixed_mm3"] = round(e.overlap(rib, trimesh.boolean.union([M[n] for n in ("pan_cage", "pan_servo", "top_deck")])), 2)
     tg = trimesh.boolean.union([M[n] for n in ("tilt_cradle", "camera", "tilt_horn", "fasteners_tilt")])
-    tgl = [M["laser_holder"], M["laser_hw493"]]               # laser parts checked one by one (they touch the roof)
+    tgl = [M["laser_hw493"]]                                  # laser checked on its own (it sits in the roof channel)
     fixed = trimesh.boolean.union([M[n] for n in ("turntable", "arm_servo", "arm_idle", "tilt_servo")] + [KM["keepout tilt servo plugs"]])
     base0 = e.overlap(tg, fixed)
 
@@ -509,7 +493,7 @@ def checks(P, K):
     res["tilt_overlap_by_deg"] = {k: v for k, v in per.items() if v > 0.5}
     res["tilt_free_deg"] = [max(d for d in per if d < 0 and per[d] > 0.5) + 5 if any(d < 0 and per[d] > 0.5 for d in per) else -90,
                             min(d for d in per if d > 0 and per[d] > 0.5) - 5 if any(d > 0 and per[d] > 0.5 for d in per) else 90]
-    lzm = trimesh.util.concatenate([M["laser_holder"], M["laser_hw493"]])
+    lzm = M["laser_hw493"]
     res["laser_fov_blocked"] = round(e.fov_blocked(lzm, 0), 4)
     res["laser_axis_over_camera_axis_mm"] = round(lz_z()[2] - g.H_TILT, 1)
     # plug passes: arm window and plate notch against the 5264 housing
@@ -546,8 +530,8 @@ def checks(P, K):
 
 SCREW_TABLE = {   # every screw of this variant, all from the user's stock (M2 x 6, M2.5 x 8, M3 x 8/12/16, M3 nuts)
     "M3 x 12": "cage 4 (ear 7 + deck 5), lap joints 4 (+nut), arms 4 (+nut), Nucleo 3 = 15",   # same in plan B
-    "M3 x 8": "driver frame -> top deck 2, laser holder -> cradle roof 2 = 4",
-    "M3 nut": "lap joints 4, arms 4, laser holder 2 = 10",
+    "M3 x 8": "driver frame -> top deck 2",
+    "M3 nut": "lap joints 4, arms 4 = 8",
     "M2.5 x 8": "Pi 4, FE-URT-1 4 = 8",
     "M2 x 6": "camera 4 (mount G, + M2 nuts 4)",
     "horn screws": "servo accessory screws, unchanged (Pan 4, Tilt 2)",
@@ -555,7 +539,7 @@ SCREW_TABLE = {   # every screw of this variant, all from the user's stock (M2 x
 
 ORIENT = {"lower_deck": [], "top_deck": [((1, 0, 0), 180)], "pan_cage": [], "driver_frame": [],
           "turntable": [((1, 0, 0), 180)], "arm_servo": gp.ORIENT["arm_servo"], "arm_idle": gp.ORIENT["arm_idle"],
-          "tilt_cradle": gp.ORIENT["tilt_cradle"], "laser_holder": []}
+          "tilt_cradle": gp.ORIENT["tilt_cradle"]}
 PRINTED_B = {
     "top_deck": ("P01", "top_deck", "상판 (v0.9.2 + 드라이버 받침틀 나사 구멍 2, 배선 구멍, 플러그 통과 홈)", "BASE", "윗면이 바닥(뒤집어서)", "충전 25 %, 벽 3", 2),
     "lower_deck": ("P02", "lower_deck", "하판 + 기둥 (ㄴ자: -Y쪽 날개 88 × 76에 STM32 받침 3)", "BASE", "하판 바닥이 바닥, 기둥 세워서", "충전 25 %, 벽 4", 2),
@@ -568,8 +552,7 @@ PRINTED = [  # part no, name, Korean, group, orientation, settings, order
     ("P08", "turntable", "턴테이블 (혼 고리 위 틈 5 mm)", "PAN", "윗면이 바닥(뒤집어서)", "충전 60 %, 벽 4, 서포트: 모든 곳(트리)", 3),
     ("P09", "arm_servo", "서보쪽 팔 (선 통과 창 + 받침판 뒤 홈)", "PAN", "발이 바닥(세워서), 브림", "충전 60 %, 벽 4", 4),
     ("P10", "arm_idle", "부싱쪽 팔", "PAN", "바깥면이 바닥(눕혀서)", "충전 60 %, 벽 4", 4),
-    ("P11", "tilt_cradle", "Tilt 크래들 (카메라 E + 레이저 지붕판)", "TILT", "위쪽 끝(지붕판)이 바닥(뒤집어서)", "충전 60 %, 벽 4", 4),
-    ("P12", "laser_holder", "레이저 받침 (HW-493)", "TILT", "바닥판이 바닥", "충전 60 %, 벽 4", 4),
+    ("P11", "tilt_cradle", "Tilt 크래들 (카메라 나사 고정 + 레이저 자리 지붕)", "TILT", "위쪽 끝(지붕)이 바닥(뒤집어서)", "충전 60 %, 벽 4", 4),
 ]
 
 
@@ -627,9 +610,9 @@ def export(P, res):
             ("서보 드라이버", "Feetech FE-URT-1", 1, "상판 위 받침틀"),
             ("제어 보드", "NUCLEO-F401RE", 1, "상판 밑면에 거꾸로 (Pi 바로 위)" if MODE == "top" else "하판 ㄴ자 날개 위"),
             ("나사", "M3 × 12", 15, "케이지 4, 상판-기둥 4, 팔 4, Nucleo 3"),
-            ("너트", "M3", 10, "상판-기둥 4, 팔 4, 레이저 받침 2"),
-            ("나사", "M3 × 8", 4, "드라이버 받침틀 → 상판 2, 레이저 받침 → 크래들 2"),
-            ("레이저", "HW-493 (650 nm)", 1, "카메라 위 레이저 받침, 케이블 타이 2개"),
+            ("너트", "M3", 8, "상판-기둥 4, 팔 4"),
+            ("나사", "M3 × 8", 2, "드라이버 받침틀 → 상판"),
+            ("레이저", "HW-493 (650 nm)", 1, "크래들 지붕 홈에 놓고 케이블 타이 2개"),
             ("나사", "M2.5 × 8", 8, "Pi 4, FE-URT-1 4"),
             ("나사", "M2 × 6", 4, "카메라 → 크래들 (보드 구멍 4개)"),
             ("너트", "M2", 4, "크래들 판 뒤 육각 홈"),
