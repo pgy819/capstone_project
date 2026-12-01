@@ -1,8 +1,8 @@
 # PINMAP — 전체 배선·핀 단일 소스 (Stage 1 + Stage 2)
 
-- 기준: `rcws_stage1/stm32_fw/src/main.c`, `feetech_sts.h`, `tools/pi/deploy.sh`, 팀 코드 `hyunjinscode`, Stage 2 레퍼런스 스크립트(2026-11-29)
-- 새 핀을 쓰기 전에 이 표에 먼저 적는다. 코드 상수: STM32 `stm32_fw/include/stage2_pins.h`
-- **Stage 2는 STM32 단독(env `rcws5`, `stm32_fw/STAGE2_FW.md`)으로 돌린다. RPi 벤치는 쓰지 않는다** → §1·§3은 팀원 레퍼런스 스크립트 검토 기록, §2의 Stage 2 RPi 핀은 예비
+- 기준: `stm32_controller/src/main.c`, `feetech_sts.h`, `tools/pi/deploy.sh`, 팀 코드 `hyunjinscode`, Stage 2 레퍼런스 스크립트(2026-11-29)
+- 새 핀을 쓰기 전에 이 표에 먼저 적는다. 코드 상수: STM32 `stm32_controller/include/stage2_pins.h`
+- **Stage 2는 STM32 단독(env `rcws5`, `stm32_controller/STAGE2.md`)으로 돌린다. RPi 벤치는 쓰지 않는다** → §1·§3은 팀원 레퍼런스 스크립트 검토 기록, §2의 Stage 2 RPi 핀은 예비
 
 ## 1. 팀원 레퍼런스 스크립트가 쓰는 배선 (검토 기록, 벤치는 미사용)
 

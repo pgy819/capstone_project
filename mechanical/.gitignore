@@ -1,21 +1,15 @@
 __pycache__/
-# generated outputs (attach to GitHub Releases instead of committing)
-out/
-out_v0*/
-print_v04/
-*.glb
-viewer/rcws_gimbal_viewer*.html
-recheck_v03.json
 *.gcode
-print_v05/
-viewer/gimbal_viewer*.html
-gimbal_v*_package/
-gimbal_v*_package.zip
-sample_turntable_240/
-gimbal_v100_candidate/
-gimbal_v100_candidate.zip
-stage2/stage2_v*_package/
-stage2/stage2_v*_package.zip
-stage2/viewer_meshes/
-stage2/run.log
-viewer/stage2_viewer*.html
+*.glb
+# generator scratch output (src/)
+src/out*/
+src/print_v0*/
+src/viewer_meshes*/
+src/*.log
+explore_v03.json
+recheck_v03.json
+# generated viewers (the current ones are copied into release/*/03_DOCS)
+viewer/*_viewer*.html
+# release/: only the current print sets are committed; zips and the unbuilt variant stay local
+release/*.zip
+release/stage1_gimbal_top/

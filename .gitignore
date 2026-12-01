@@ -18,5 +18,8 @@ __pycache__/
 .cache/
 compile_commands.json
 # regenerable data: python tools/sysid_synth.py --out-dir synth, MATLAB results
-rcws_stage1/tools/synth/
+tools/synth/
 *.mat
+# Pi runtime: detector model and analysis plots stay local
+rpi_tracker/models/*.hef
+tools/**/*.png

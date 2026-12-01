@@ -1,75 +1,80 @@
-# 5축 시선 안정화 시스템 — Stage 1 (RCWS)
+# 5축 시선 안정화 시스템
 
-스마트폰 같은 표적을 카메라로 인식해 실시간으로 추적·조준하는 2축(Pan/Tilt) 카메라 짐벌 프로토타입입니다. 이후 하단에 BNO085 IMU 기반 3축 평형 플랫폼을 더해 5축 시선 안정화 시스템으로 확장합니다.
+카메라로 표적을 찾아 따라가는 **상단 2축(Pan/Tilt) 짐벌**(Stage 1)과, 받침이 기울어도 짐벌을 수평으로 유지하는 **하단 3축 평형 플랫폼**(Stage 2)을 합친 시스템입니다. 고가의 원격 무장 스테이션(RCWS) 구조를 저가 부품과 3D 프린팅으로 만드는 것이 출발점입니다.
 
 | 구성 | 사양 | 역할 |
 | :--- | :--- | :--- |
-| 상위 제어기 | Raspberry Pi 5 + Hailo-8 NPU, Camera Module 3 Wide | 표적 검출(YOLOv8s), ZNCC 추적, IMM 상태 추정, 시선각 산출 |
-| 하위 제어기 | STM32 NUCLEO-F401RE (Cortex-M4, FPU) | DMA 링버퍼 수신, TIM2 500 Hz 제어 루프 |
-| 구동기 | Feetech STS3215 × 2 | Pan ID `1`, Tilt ID `2` (1 Mbps 직렬 버스, 4096 스텝) |
-| 기구 | 3D 프린팅 2축 Pan-Tilt 짐벌 | 6806 베어링 지지, 유격 없는 출력물 커플러 |
+| 상위 제어기 | Raspberry Pi 5 + Hailo-8 (AI HAT+), Camera Module 3 Wide | 표적 검출(YOLOv8s), ZNCC 추적, IMM 상태 추정, 조준 각도 산출, 웹 조작 화면 |
+| 하위 제어기 | STM32 NUCLEO-F401RE | TIM2 500 Hz 루프: Stage 1 조준 구동 + Stage 2 수평 유지, 안전 감시 |
+| 구동기 | Feetech STS3215 × 5 (1 Mbps 버스 하나) | Stage 1: Tilt ID 1, Pan ID 2 · Stage 2: 다리 ID 3·4·5 |
+| 센서 | BNO085 IMU (Stage 2) | 플랫폼 기울기 |
+| 기구 | 3D 프린팅 (CadQuery 생성기) | 짐벌, 3-RRS 플랫폼, 통합 하우징 |
 
-## 폴더 구성
+## 현재 상태 (2026-12-02)
+
+| 부분 | 상태 |
+|---|---|
+| Stage 2 수평 유지 (STM32 펌웨어) | **완료.** 자동 튜닝·리밋 사이클 대책까지 실기 확인 ([STAGE2.md](stm32_controller/STAGE2.md)) |
+| 기구 (Stage 1 짐벌, Stage 2 플랫폼, 통합 하우징) | **프레임 완성**, 미세 치수만 조정 중 ([mechanical/](mechanical/README.md)) |
+| Stage 1 추적 (Pi 런타임 + STM32) | 기능 구현 완료(패킷 v2 링크, 웹 조작, 안전 감시, 레이저). **남은 일: 서보 식별 실측과 게인 튜닝** ([SYSID_FIELD.md](docs/SYSID_FIELD.md)) |
+
+## 폴더
 
 ```text
 capstone_project/
-├── docs/STAGE1_SPEC.md        Stage 1 수학 모델·프로토콜 명세 (v1 기준)
-├── docs/field_runs/           현장 실행 기록 (요약, 그래프, .rlog 로그)
-├── rcws_stage1/
-│   ├── README.md              비전 런타임 빌드·실행·보정 절차
-│   ├── GEMINI.md              AI 에이전트 규칙, 하드웨어 계약
-│   ├── rpi/                   [Raspberry Pi 5] C++20 비전 런타임 (CMake)
-│   ├── tools/                 Python 로그 분석·보정·검출 A/B, 서보 식별 캡처 도구
-│   ├── matlab/                서보 시스템 식별, 추적 루프 설계, 지연 vs 오차 시뮬레이션
-│   └── stm32_fw/              [STM32F401RE] 500 Hz 모터 제어 펌웨어 (PlatformIO, env sysid = 서보 식별 시험 모드)
-└── mechanical/                상단부 2축 짐벌 기구 (CadQuery → CATIA STEP / 3D 프린팅 STL)
+├── rpi_tracker/        Raspberry Pi 5 표적 검출·추적 런타임 (C++, CMake) + 웹 조작 화면
+├── stm32_controller/   STM32 펌웨어 하나에 Stage 1 구동 + Stage 2 수평 유지 (PlatformIO, env로 선택)
+├── tools/              Python 도구: Pi 배포(pi/), 로그 분석, 서보 식별 캡처, Stage 2 자동 튜닝
+├── matlab/             서보 식별, 추적 루프 설계, 지연 vs 오차 시뮬레이션
+├── mechanical/         기구 생성기(src/)와 현재 출력 묶음(release/)
+└── docs/
+    ├── PINMAP.md       전체 배선·핀 (여기 한 곳에만 적음)
+    ├── SYSID_FIELD.md  서보 식별 실측 절차
+    ├── field_runs/     현장 실행·튜닝 기록 (run 1~3, Stage 2 튜닝)
+    └── archive/        지금 구조와 맞지 않는 옛 문서
 ```
 
-## 개발 기록
+각 폴더의 README에 빌드·실행 방법과 파일별 역할이 있습니다.
 
-버전마다 무엇을 왜 바꿨는지는 각 커밋 본문에 적혀 있습니다. 태그로 버전 사이를 비교할 수 있습니다(예: `stage1-v2-cpp...stage1-v3-det-tuning`).
+## 빠르게 시작하기
 
-| 태그 | 날짜 | 내용 | 바꾼 이유 |
-| :--- | :--- | :--- | :--- |
-| `stage1-v1-python` | 10/12 | Python 비전 + 2D 등속도 칼만 + 8B UART + STM32 PD | Stage 1 명세 1차 구현 |
-| `stage1-v2-cpp` | 10/27 | C++ 비전 런타임으로 교체, 현장 run 1 수정 포함 | Python GIL·GC 지터가 120 fps 예산을 넘음, Ego-motion·광각 왜곡·급기동 대응 |
-| (브랜치 `field-run2-fixes`) | 10/28 | 현장 run 2 수정: NCC 캐시, lores ROI, q 상향, 강검출 재고정 | 실효 60 fps, NCC 성공 2%, 검출 47% 게이트 탈락 |
-| `mech-v0.4` | 10/30–11/2 | 짐벌 기구 v0.1 → v0.4 | 서보 축 부하 해소, 설계공간 탐색, 3D 프린팅·구매 최소화 |
-| `stage1-v3-det-tuning` | 11/4 | YOLO 전처리 고속화, 검출기 A/B 도구 | 근거리 대형 ROI 전처리가 프레임 예산을 잡아먹음 |
-| `stage1-v3.1-run2` | 11/6 | v3에 run 2 수정 병합, 대형 ROI 경로 선택 설정 추가 | run 3를 두 개선이 모두 들어간 상태로 하기 위해 |
+**STM32** (VS Code + PlatformIO, `stm32_controller` 폴더를 열기)
+```bash
+pio run -e rcws5 -t upload        # 5축 전체. 상단부만: -e nucleo_f401re, 서보 식별: -e sysid
+```
 
-> v3는 run 2 수정이 들어가기 전의 v2를 바탕으로 만들어졌고, 11/6에 `field-run2-fixes` 브랜치를 병합해 둘을 합쳤습니다.
+**Raspberry Pi** (PC에서 한 줄. `~/rcws_live`에 받아 빌드·시험하고 시작 페이지 서비스를 설치)
+```bash
+ssh -t <사용자>@rcwspi.local "curl -fsSL https://raw.githubusercontent.com/pgy819/capstone_project/main/tools/pi/deploy.sh | bash"
+```
+- 시작/종료 페이지 `http://<pi>:8000/`, 조작 화면 `http://<pi>:8080/` (휴대폰 대응)
+- 조작 화면: 대상 포착·전환·추적 중지, 자동/수동, 조그, 홈 복귀, 비상정지, 레이저 ON/OFF, 상태·로그
+- 인증이 없으므로 같은 LAN에서만 씁니다
 
-**개발 제약** (기획서 V2.6 부록 B.11)
-- 모델 학습·HEF 재컴파일은 하지 않습니다. 검출기는 Hailo Model Zoo COCO HEF로 고정합니다.
-- 추가 구매가 필요한 선택은 하지 않습니다. 보유품과 절차로 대체합니다.
+**기구**: [mechanical/README.md](mechanical/README.md)의 "다시 만들기"
 
-## 현재 상태
+## 버전과 태그
 
-- **비전(Step 1):** C++ 런타임이 Pi 5에서 동작합니다(카메라 120 fps 드롭 0, Hailo 지연 p50 9.7 ms). 현재 main에는 run 2 수정과 v3 전처리가 모두 들어 있으며, 근거리 손 추적 성능은 Pi에서 run 3로 재검증해야 합니다.
-- **STM32(Step 2):** 팀 배선(USART1 서보 버스 / USART6 Pi)과 팀 서보 ID(Pan 2, Tilt 1)로 옮겼고, Pi와는 패킷 v2(16 B, CRC-16, 양방향)로 통신합니다. 제어 법칙은 아직 v1 PD이며, 보간·외란 관측 제어로 갱신할 예정입니다. 실기 시험 전입니다.
-- **기구:** v0.4 설계 완료, 출력 검증 전. 자세한 내용은 [mechanical/README.md](mechanical/README.md)에 있습니다.
+버전은 폴더 복사가 아니라 **커밋과 태그**로 남깁니다. 태그를 받아 그 시점 전체를 볼 수 있습니다: `git checkout <태그>` (돌아오기: `git checkout main`).
 
-## 배선 (팀 배선 계승, 기구 제작 완료로 고정)
+| 태그 | 날짜 | 내용 |
+| :--- | :--- | :--- |
+| `stage1-v1-python` | 10/12 | Python 비전 + 2D 칼만 + 8 B UART + STM32 PD (첫 구현) |
+| `stage1-v2-cpp` | 10/27 | C++ 비전 런타임으로 교체 (Python 지터가 120 fps 예산 초과) |
+| `stage1-v3-det-tuning` | 11/4 | YOLO 전처리 고속화, 검출기 A/B 도구 |
+| `stage1-v3.1-run2` | 11/6 | 현장 run 2 수정 병합 |
+| `stage1-v4-scenarios` | 11/19 | 추적 시나리오 A~J: 다중 트랙, 화질·조준 게이트, STM32 안전 감시 |
+| `stage1-v4.1-link-web` | 11/22 | 패킷 v2 양방향 링크, 웹 조작 화면, 정면 보정 |
+| `stage2-fw-v1.0` | 11/29 | Stage 2 수평 유지 펌웨어 완성 (자동 튜닝, ±6° 재튜닝) |
+| `mech-v0.4`, `mech-v0.6.2` | 11/2, 11/12 | 상단 짐벌 초기 버전 |
+| `archive-before-cleanup` | 12/2 | **저장소 정리 직전.** 모든 기구 버전 폴더와 옛 폴더 구조(`rcws_stage1/`)가 그대로 있음 |
+| `mech-stage1-v0.9.2s-b`, `mech-stage2-v0.9`, `mech-integrated-v2.0` | 12/2 | 정리 후 현재 기구 3종 |
 
-* **RPi 5 ↔ STM32 (USART6, 115,200 bps, 8N1, 패킷 v2)**
-  * RPi `GPIO 14 (Pin 8, TXD)` → STM32 `PC7 (USART6_RX)` (`DMA2_Stream1` Circular)
-  * RPi `GPIO 15 (Pin 10, RXD)` ← STM32 `PC6 (USART6_TX)` (상태 프레임 50 Hz, `DMA2_Stream6`)
-  * RPi `GND (Pin 6)` → STM32 `GND` **(공통 접지 필수)**
-  * Pi 쪽: `/boot/firmware/config.txt`에 `enable_uart=1`, 직렬 콘솔 끄기, 사용자 `dialout` 그룹. 실행 `--uart /dev/serial0`
-* **STM32 ↔ Feetech 서보 버스 (USART1, 1,000,000 bps)**
-  * STM32 `PA9 (USART1_TX)` → FE-URT-1 시리얼 버스 보드 (`DMA2_Stream7` Normal)
-  * STM32 `PA10 (USART1_RX)` ← FE-URT-1 시리얼 버스 보드
-  * 서보 ID: Pan = 2, Tilt = 1 (팀 배정). 부팅 때 두 서보를 위치 모드(모드 0)로 되돌림
-* 서보 구동 범위 제한 (v1): Pan `1024 ~ 3072` (±90°), Tilt `1365 ~ 2730` (±60°)
+### 작업 규칙
+- 평소에는 `main` 하나에서 작업하고 커밋합니다.
+- 버전이 하나 끝나면 태그를 붙입니다: `git tag stage1-v5-tuned` → `git push origin --tags`
+- 해 보고 버릴 수도 있는 실험만 브랜치로 합니다: `git switch -c try-xxx` → 좋으면 `git switch main` + `git merge try-xxx`, 아니면 `git branch -D try-xxx`
 
-## Pi 배포와 웹 조작 화면
-
-* 배포: `ssh -t <사용자>@rcwspi.local "curl -fsSL https://raw.githubusercontent.com/pgy819/capstone_project/main/rcws_stage1/tools/pi/deploy.sh | bash"` → `~/rcws_live`에 빌드·시험, UART 점검, 실행기 서비스 설치
-* 실행기 `http://<pi>:8000/`: 추적 시작/종료 (부팅 시 자동 실행, systemd 사용자 서비스)
-* 조작 화면 `http://<pi>:8080/` (추적 실행 중, 휴대폰 화면 대응). WebSocket으로 상태를 받고 명령을 보냄
-  * 새 대상 포착 시 사진 1장 + "계속 추적 / 추적 중지" (중지한 트랙은 다시 잡지 않음)
-  * 후보 대상 썸네일에서 대상 바꾸기, 화면의 대상 클릭으로 선택, 검출 클래스(휴대폰/공/사람)
-  * 자동/수동 모드, 조그(누르고 있는 동안만, 방향키), 홈 복귀, 비상정지(Space)와 해제
-  * 대상 ID·각도·각속도·화면 좌표, 서보 목표 각도, 상태(fps, 지연, 온도, 저전압, STM32 상태, 링크 오류), 로그·이벤트, 연결 점검(카메라·Hailo·STM32·서보 응답)
-  * 인증이 없으므로 같은 LAN에서만 쓸 것 (인터넷에 노출하지 않음)
+## 개발 제약
+- 모델 학습·HEF 재컴파일은 하지 않습니다. 검출기는 Hailo Model Zoo COCO YOLOv8s HEF로 고정합니다.
+- 추가 구매가 필요한 선택은 하지 않습니다. 보유 부품과 3D 출력물로 해결합니다.

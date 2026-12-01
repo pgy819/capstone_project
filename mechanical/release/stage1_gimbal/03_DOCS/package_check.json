@@ -1,0 +1,166 @@
+[
+ {
+  "file": "01_CATIA/parts/lower_deck.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/parts/top_deck.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/parts/pan_cage.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/parts/driver_frame.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/parts/turntable.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/parts/arm_servo.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/parts/arm_idle.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/parts/tilt_cradle.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/pan_servo.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/pi5_stack.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/nucleo_f401re.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/fe_urt_1.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/pan_horn.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/tilt_servo.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/tilt_horn.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/camera.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/laser_hw493.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/fasteners_base.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/fasteners_sa.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/fasteners_pan.step",
+  "valid": true
+ },
+ {
+  "file": "01_CATIA/reference/fasteners_tilt.step",
+  "valid": true
+ },
+ {
+  "file": "02_PRINT/P04_driver_frame.stl",
+  "watertight": true,
+  "fits_bed": true,
+  "size_mm": [
+   37.8,
+   57.8,
+   9.0
+  ]
+ },
+ {
+  "file": "02_PRINT/P01_top_deck.stl",
+  "watertight": true,
+  "fits_bed": true,
+  "size_mm": [
+   150.0,
+   110.0,
+   16.5
+  ]
+ },
+ {
+  "file": "02_PRINT/P02_lower_deck.stl",
+  "watertight": true,
+  "fits_bed": true,
+  "size_mm": [
+   150.0,
+   186.0,
+   58.2
+  ]
+ },
+ {
+  "file": "02_PRINT/P05_pan_cage.stl",
+  "watertight": true,
+  "fits_bed": true,
+  "size_mm": [
+   60.5,
+   49.0,
+   31.0
+  ]
+ },
+ {
+  "file": "02_PRINT/P08_turntable.stl",
+  "watertight": true,
+  "fits_bed": true,
+  "size_mm": [
+   50.0,
+   49.0,
+   18.0
+  ]
+ },
+ {
+  "file": "02_PRINT/P09_arm_servo.stl",
+  "watertight": true,
+  "fits_bed": true,
+  "size_mm": [
+   33.0,
+   46.2,
+   66.7
+  ]
+ },
+ {
+  "file": "02_PRINT/P10_arm_idle.stl",
+  "watertight": true,
+  "fits_bed": true,
+  "size_mm": [
+   33.0,
+   67.3,
+   14.0
+  ]
+ },
+ {
+  "file": "02_PRINT/P11_tilt_cradle.stl",
+  "watertight": true,
+  "fits_bed": true,
+  "size_mm": [
+   28.1,
+   43.0,
+   39.0
+  ]
+ }
+]
