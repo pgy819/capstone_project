@@ -15,7 +15,7 @@ only the pan/tilt gimbal (the Stage 1 parts already printed: turntable, pan cage
   * One cable spine: FPC, Pan/Tilt servo bus, IMU I2C and laser wires leave the platform near its centre and drop
     through the lid's centre hole (r12) into the housing.
   * Handles H04 bolt to the housing side walls (horizontal M3 x 8, tongue 2.2 + wall 2.2).
-  * Fasteners: every new joint is two ears + M3 x 8 + nut (side-entry nut slots in 45 deg corbels inside the walls).
+  * Fasteners: every new joint is two ears + M3 x 8 + nut (tray: side-entry nut slots in 45 deg corbels; lid v2.0b: open notch ledges, nut from outside).
     Kept from Stage 1: cage -> plate M3 self-tap (the printed cage), Pi -> HAT standoffs M2.5 x 8.
 Stage 2 kinematics (RB, HS, A, L, RP, T_OFF) and the rods, cranks, sleeves, rings are unchanged (v0.6).
 
@@ -75,7 +75,14 @@ TRAY_Z = (TRAY_TOP - TRAY_T, TRAY_TOP)
 TRAY_HW = 30.0
 TRAY_CORBELS = [(IX, 0.0, -1, 0), (-IX, 0.0, 1, 0)]
 CORBEL_HW, CORBEL_D, CORBEL_H = 6.0, 10.0, 12.0
-BOLT_IN = 5.0                           # bolt axis from the wall face
+BOLT_IN = 5.0                           # bolt axis from the wall face (tray corbels)
+# v2.0b (user, 12-03): lid joints open to the outside - no buried nut. A notch in the outer wall under the rim leaves
+# a 2.2 ledge (housing ear) under the lid; the nut goes on from outside, a flat against the notch back face stops it
+# turning. Footprint stays 164 x 164.
+LUG_ND, LUG_NW, LUG_NH = 8.6, 16.0, 13.0     # notch depth from the outer face, width, height under the ledge
+LUG_SIDE = 2.5                               # notch side / back wall
+NUT_AF = 5.5
+LUG_A = LUG_ND - NUT_AF / 2 - 0.2            # bolt axis from the outer face (5.65)
 
 # ----------------------------------------------------------------------------- Pi 5 (upside down under the tray)
 PI_L, PI_W = g.PI_L, g.PI_W
@@ -190,10 +197,28 @@ def corbel(px, py, nx, ny, z_top):
     return blk, (bx, by)
 
 
+def lug(px, py, nx, ny):
+    """v2.0b lid joint: (block to add inside the wall, notch to cut from outside, bolt xy)."""
+    ang = math.degrees(math.atan2(ny, nx))
+    ztop = H_TOP
+    zb = ztop - S.EAR_T - LUG_NH
+    back = LUG_ND - H_WALL + LUG_SIDE            # block depth past the inner face
+    hw = LUG_NW / 2 + LUG_SIDE
+    prof = [(-H_WALL + 0.01, ztop), (back, ztop), (back, zb), (-H_WALL + 0.01, zb - back - H_WALL)]
+    blk = cq.Workplane("XZ").polyline(prof).close().extrude(-2 * hw).translate((0, -hw, 0))
+    notch = box(-H_WALL - 1.0, LUG_ND - H_WALL, -LUG_NW / 2, LUG_NW / 2, zb, ztop - S.EAR_T)
+    notch = notch.edges("|X and >Z").fillet(1.5)
+    xb = LUG_A - H_WALL
+    hole = cyl_z(1.7, zb - 1, ztop + 1, xb, 0)
+    def place(o):
+        return o.rotate((0, 0, 0), (0, 0, 1), ang).translate((px, py, 0))
+    return place(blk), place(notch.union(hole)), (px + nx * xb, py + ny * xb)
+
+
 def housing():
     h = hull_outline(H_BOT, H_TOP).cut(hull_outline(H_FLOOR_TOP, H_TOP + 1, IX, IY, H_R - H_WALL))
     for px, py, nx, ny in LID_CORBELS:
-        h = h.union(corbel(px, py, nx, ny, H_TOP)[0])
+        h = h.union(lug(px, py, nx, ny)[0])
     for px, py, nx, ny in TRAY_CORBELS:
         h = h.union(corbel(px, py, nx, ny, TRAY_Z[1] - TRAY_EAR_T)[0])
     # v2.0 Nucleo standoffs: horizontal bosses on the front wall (M3 self-tap like Stage 1), each with a 45 deg
@@ -226,6 +251,8 @@ def housing():
             continue
         if abs(xv - REAR_USBC[0]) < 12 or abs(xv - REAR_DC[0]) < 10:
             continue
+        if any(ny < 0 and abs(xv - px) < LUG_NW / 2 + LUG_SIDE + 3 for px, py, nx, ny in LID_CORBELS):
+            continue
         h = h.cut(box(xv - 1.6, xv + 1.6, IY - 1, HY + 1, H_TOP - 24.0, H_TOP - 8.0).edges("|Y").fillet(1.55))
     for k in range(5):          # v2.0: front vents left of the Nucleo
         xv = -65.0 + 10.0 * k
@@ -242,6 +269,8 @@ def housing():
             x0 = xi2 - S.CRADLE_H if s > 0 else xi2
             h = h.union(ring.translate((x0, y, z)))
             h = h.cut(S.g.cyl_x(1.7, *sorted((s * (HX + 1), s * (IX - 3))), z, y))
+    for px, py, nx, ny in LID_CORBELS:
+        h = h.cut(lug(px, py, nx, ny)[1])
     return h
 
 
@@ -257,7 +286,7 @@ def lid():
     cx = PI_CAM[0]                                                                 # v1.2: FPC slot straight over the
     b = b.cut(box(cx - 8.5, cx + 8.5, 0.0, FPC_LID_Y, -S.BASE_T - 1, 1).edges("|Z").fillet(3.0))   # camera port (clear of the 90 deg cradle)
     for px, py, nx, ny in LID_CORBELS:
-        bx, by = corbel(px, py, nx, ny, H_TOP)[1]
+        bx, by = lug(px, py, nx, ny)[2]
         b = b.cut(cyl_z(1.7, -S.BASE_T - 1, 1, bx, by)).cut(cyl_z(3.3, -S.BASE_T + S.EAR_T, 1, bx, by))
     return b
 

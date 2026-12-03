@@ -9,7 +9,7 @@
     79.0
    ],
    true,
-   231.6
+   229.7
   ],
   [
    "H02_lid",
@@ -164,6 +164,7 @@
   "cable": 300.0
  },
  "static_overlaps": {
+  "housing x tray": 11.221,
   "housing x deco_fin_1": 0.338,
   "housing x deco_fin_2": 0.338,
   "housing x deco_fin_3": 0.338,
