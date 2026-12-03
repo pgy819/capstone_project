@@ -27,7 +27,11 @@ AimOut decide_aim(const AimCfg& c, const AimInputs& in) {
   bool move = false;
   switch (in.state) {
     case TrackState::SEARCH: o.reasons |= A_NO_TARGET; break;
-    case TrackState::ACQUIRE: o.reasons |= A_ACQUIRING; break;
+    case TrackState::ACQUIRE:   // follow at once (field feedback 2026-12-03): confirmation runs alongside
+      o.reasons |= A_ACQUIRING;
+      move = true;
+      o.mode = AimMode::FOLLOW;
+      break;
     case TrackState::TRACK: move = true; o.mode = AimMode::FOLLOW; break;
     case TrackState::COAST:
       if (in.since_meas_s <= c.coast_follow_s) { move = true; o.mode = AimMode::PREDICT; }

@@ -278,7 +278,7 @@ int main(int argc, char** argv) {
       std::string say;
       if (k == "stop_track" || k == "keep") preview.mark_answered(id);
       if (k == "stop_track") { per.op_stop_target(id); say = "Stopped tracking #" + std::to_string(id) + " (excluded)"; }
-      else if (k == "keep") { say = "Keep tracking #" + std::to_string(id); }
+      else if (k == "keep") { op.set_mode(OpMode::AUTO, tc); say = "Keep tracking #" + std::to_string(id); }
       else if (k == "select") { per.op_select(id); op.set_mode(OpMode::AUTO, tc); say = "Switched to target #" + std::to_string(id); }
       else if (k == "clear_stops") { per.op_clear_exclusions(); say = "Cleared excluded targets"; }
       else if (k == "mode") {

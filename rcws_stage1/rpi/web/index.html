@@ -110,7 +110,7 @@ small.note { color: var(--muted); font-size: 12px; }
         <img id="cap-crop" alt="Captured target">
         <img id="cap-full" alt="Full frame at capture">
       </div>
-      <div class="q" id="cap-q">Keep tracking this target?</div>
+      <div class="q" id="cap-q">Tracking now. Keep tracking this target?</div>
       <div class="btns">
         <button class="primary" id="cap-keep">Keep Tracking</button>
         <button id="cap-stop">Stop Tracking</button>
@@ -381,7 +381,7 @@ function showCapture() {
   if (!capQueue.length) { box.classList.remove("show"); return; }
   const c = capQueue[0];
   $("cap-crop").src = c.crop; $("cap-full").src = c.img;
-  $("cap-q").textContent = `Captured #${c.track} ${CLS_EN[c.cls] || c.cls}. Keep tracking?`;
+  $("cap-q").textContent = `Tracking #${c.track} ${CLS_EN[c.cls] || c.cls} now. Keep tracking?`;
   $("cap-more").textContent = capQueue.length > 1 ? `${capQueue.length - 1} more pending` : "Continues tracking if ignored.";
   box.classList.add("show");
 }
