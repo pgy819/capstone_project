@@ -1,276 +1,341 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>RCWS Control</title>
+<script>
+/* theme before first paint: saved choice, else the OS preference */
+(function () {
+  let t = null;
+  try { t = localStorage.getItem("rcws-theme"); } catch (e) {}
+  if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  document.documentElement.dataset.theme = t;
+})();
+</script>
 <style>
 :root {
-  --bg: #0f1216; --panel: #171b21; --line: #262c35; --text: #e6e9ee; --muted: #8b95a3;
-  --ok: #3fb96b; --warn: #e2a33a; --bad: #e5484d; --accent: #4c8dff; --lock: #d65cf0;
-  --radius: 10px; --gap: 12px;
+  --r-card: 20px; --r-ctl: 12px; --gap: 16px; --pad: 22px;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Noto Sans", "DejaVu Sans", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+:root[data-theme="light"] {
+  --bg: #F5F5F7; --card: #FFFFFF; --line: #E5E5EA; --text: #1D1D1F; --muted: #6E6E73; --soft: #F2F2F5; --ctl: #F2F2F5;
+  --blue: #0071E3; --green: #1F9D45; --amber: #C46A00; --red: #D70015;
+  --blue-t: rgba(0,113,227,.10); --green-t: rgba(31,157,69,.11); --amber-t: rgba(196,106,0,.12); --red-t: rgba(215,0,21,.09);
+  --shadow: 0 1px 2px rgba(0,0,0,.04), 0 6px 24px rgba(0,0,0,.05);
+}
+:root[data-theme="dark"] {
+  --bg: #0E1116; --card: #161B22; --line: #262C36; --text: #E6EAF0; --muted: #8B949E; --soft: #1B212A; --ctl: #1E242D;
+  --blue: #4C9AFF; --green: #3FB96B; --amber: #E2A33A; --red: #F2545B;
+  --blue-t: rgba(76,154,255,.14); --green-t: rgba(63,185,107,.14); --amber-t: rgba(226,163,58,.15); --red-t: rgba(242,84,91,.15);
+  --shadow: none;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--text);
-  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "DejaVu Sans", sans-serif; }
-button { font: inherit; color: var(--text); background: #222833; border: 1px solid #323a46;
-  border-radius: 8px; padding: 8px 12px; cursor: pointer; touch-action: manipulation; }
-button:hover { border-color: #4a5566; }
-button:active { transform: translateY(1px); }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.on { background: #2b3a55; border-color: var(--accent); }
-button:disabled { opacity: .45; cursor: default; }
-header { position: sticky; top: 0; z-index: 10; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
-  padding: 8px 14px; background: #0b0e12ee; border-bottom: 1px solid var(--line); backdrop-filter: blur(6px); }
-header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 650; letter-spacing: .2px; }
-.chip { padding: 3px 9px; border-radius: 99px; background: #1e242c; border: 1px solid var(--line);
-  font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.chip.ok { color: var(--ok); border-color: #2d5a3e; } .chip.warn { color: var(--warn); border-color: #6a5124; }
-.chip.bad { color: #fff; background: var(--bad); border-color: var(--bad); }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 var(--font);
+  -webkit-font-smoothing: antialiased; transition: background-color .25s ease, color .25s ease; }
+.card, header, button, .seg, input, .kpi, .badge { transition: background-color .25s ease, border-color .25s ease, color .25s ease; }
+button { font: inherit; color: var(--text); background: var(--ctl); border: 1px solid var(--line); border-radius: var(--r-ctl);
+  min-height: 44px; padding: 0 16px; cursor: pointer; touch-action: manipulation; font-weight: 550; }
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:active:not(:disabled) { transform: scale(.98); }
+button:disabled { opacity: .4; cursor: default; }
+button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+button.ghost { background: transparent; }
+a { color: var(--blue); text-decoration: none; }
+
+/* ---------- header ---------- */
+header { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 12px max(20px, env(safe-area-inset-right)) 12px max(20px, env(safe-area-inset-left));
+  background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px); border-bottom: 1px solid var(--line); }
+.brand { display: flex; flex-direction: column; line-height: 1.15; margin-right: 6px; }
+.brand b { font-size: 18px; letter-spacing: -.2px; }
+.brand span { font-size: 12px; color: var(--muted); }
+.badge { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 99px;
+  font-size: 13.5px; font-weight: 600; background: var(--soft); border: 1px solid var(--line); white-space: nowrap; }
+.badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.badge.ok { color: var(--green); background: var(--green-t); border-color: transparent; } .badge.ok i { background: var(--green); }
+.badge.warn { color: var(--amber); background: var(--amber-t); border-color: transparent; } .badge.warn i { background: var(--amber); }
+.badge.bad { color: var(--red); background: var(--red-t); border-color: transparent; } .badge.bad i { background: var(--red); }
+.badge.info { color: var(--blue); background: var(--blue-t); border-color: transparent; } .badge.info i { background: var(--blue); }
 .spacer { flex: 1; }
-#estop { background: var(--bad); border: 2px solid #ff8a8d; color: #fff; font-weight: 800; padding: 9px 18px;
-  letter-spacing: .5px; }
-#estop.clear { background: #3a2023; border-color: var(--bad); }
-#laser { font-weight: 700; padding: 9px 14px; }
-#laser.armed { background: #5a4a12; border-color: var(--warn); color: #fff; }
-#laser.lit { background: #c0392b; border-color: #ff8a8d; color: #fff; }
-main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--gap); padding: var(--gap); max-width: 1500px; margin: 0 auto; }
-@media (max-width: 980px) { main { grid-template-columns: 1fr; padding: 8px; } }
+.iconbtn { width: 44px; padding: 0; display: inline-grid; place-items: center; border-radius: 50%; }
+.iconbtn svg { width: 20px; height: 20px; }
+.safety { display: flex; gap: 10px; align-items: center; padding-left: 14px; margin-left: 4px; border-left: 1px solid var(--line); }
+#estop { background: var(--red); border-color: var(--red); color: #fff; font-weight: 750; letter-spacing: .6px; min-width: 128px; min-height: 48px; border-radius: 14px; }
+#estop.active { background: var(--red-t); color: var(--red); border: 2px solid var(--red); }
+#reset { position: relative; overflow: hidden; min-height: 48px; border-radius: 14px; min-width: 112px; }
+#reset .fill { position: absolute; inset: 0; width: 0; background: var(--green-t); }
+#reset span { position: relative; }
+@media (max-width: 720px) { .brand span { display: none; } header .spacer { display: none; } #theme { margin-left: auto; } .safety { border-left: 0; padding-left: 0; margin-left: 0; width: 100%; } #estop { flex: 1; } }
+
+/* ---------- layout ---------- */
+main { max-width: 1520px; margin: 0 auto; padding: 20px max(20px, env(safe-area-inset-left)) 40px; display: grid; gap: var(--gap);
+  grid-template-columns: minmax(0, 1fr) 420px; }
 .col { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
-section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; min-width: 0; }
-section h2 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 0 0 10px; text-transform: none; letter-spacing: .3px; }
-.view { position: relative; background: #000; border-radius: 8px; overflow: hidden; }
+@media (max-width: 1180px) {
+  main { grid-template-columns: 1fr; }
+  .col { display: contents; }
+  #capture { order: 1; } .o-view { order: 2; } .o-ctl { order: 3; } .o-tgt { order: 4; } .o-cands { order: 5; }
+  .o-tune { order: 6; } .o-cam { order: 7; } .o-servo { order: 8; } .o-log { order: 9; } .o-health { order: 10; }
+}
+@media (max-width: 560px) { :root { --pad: 16px; --gap: 12px; } main { padding: 12px; } }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); padding: var(--pad); box-shadow: var(--shadow); min-width: 0; }
+.card h2 { margin: 0 0 16px; font-size: 13px; font-weight: 650; letter-spacing: .5px; text-transform: uppercase; color: var(--muted);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card h2 small { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.sub { font-size: 13px; color: var(--muted); }
+
+/* ---------- KPI strip ---------- */
+.kpis { grid-column: 1 / -1; display: grid; gap: var(--gap); grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1180px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); padding: 16px 18px; box-shadow: var(--shadow); min-width: 0; }
+.kpi .l { font-size: 12.5px; color: var(--muted); font-weight: 600; letter-spacing: .3px; }
+.kpi .v { font-size: clamp(26px, 3.2vw, 40px); font-weight: 700; letter-spacing: -.8px; line-height: 1.15; margin-top: 4px;
+  font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi .v small { font-size: .5em; font-weight: 600; color: var(--muted); margin-left: 2px; letter-spacing: 0; }
+.kpi .s { font-size: 12.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi.ok .v { color: var(--green); } .kpi.warn .v { color: var(--amber); } .kpi.bad .v { color: var(--red); } .kpi.info .v { color: var(--blue); }
+
+/* ---------- live view ---------- */
+.view { position: relative; background: #000; border-radius: 14px; overflow: hidden; }
 .view img { display: block; width: 100%; height: auto; cursor: crosshair; }
-.view .hint { position: absolute; left: 8px; bottom: 8px; font-size: 12px; color: #cfd6df; background: #000a;
-  padding: 2px 8px; border-radius: 6px; pointer-events: none; }
-.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-variant-numeric: tabular-nums; }
-.kv dt { color: var(--muted); } .kv dd { margin: 0; text-align: right; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
-@media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
-/* capture prompt */
-#capture { display: none; border-color: var(--lock); box-shadow: 0 0 0 1px var(--lock) inset; }
+.view .hint { position: absolute; left: 12px; bottom: 12px; font-size: 12.5px; color: #fff; background: rgba(0,0,0,.55);
+  padding: 4px 10px; border-radius: 99px; pointer-events: none; backdrop-filter: blur(6px); }
+
+/* ---------- capture prompt ---------- */
+#capture { display: none; border: 2px solid var(--blue); }
 #capture.show { display: block; }
-#capture .imgs { display: grid; grid-template-columns: 160px 1fr; gap: 10px; align-items: start; }
-@media (max-width: 560px) { #capture .imgs { grid-template-columns: 110px 1fr; } }
-#capture img { width: 100%; border-radius: 6px; background: #000; display: block; }
-#capture .q { font-size: 16px; font-weight: 650; margin: 10px 0; }
-#capture .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-#capture .btns button { padding: 12px; font-size: 15px; font-weight: 650; }
-#capture .more { color: var(--muted); font-size: 12px; margin-top: 6px; }
-/* candidates */
-#cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
-.cand { background: #12161b; border: 1px solid var(--line); border-radius: 8px; padding: 6px; font-size: 12.5px; }
-.cand.lock { border-color: var(--lock); } .cand.stopped { opacity: .55; }
-.cand img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #000; border-radius: 5px; display: block; }
-.cand .t { display: flex; justify-content: space-between; margin: 4px 0; }
-.cand button { width: 100%; padding: 5px; font-size: 12.5px; }
-.empty { color: var(--muted); font-size: 13px; }
-/* jog pad */
-.pad { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(3, 56px); gap: 6px; justify-content: center; }
-.pad button { font-size: 20px; padding: 0; user-select: none; -webkit-user-select: none; }
-.pad .home { font-size: 12.5px; }
-.seg { display: inline-flex; border: 1px solid #323a46; border-radius: 8px; overflow: hidden; }
-.seg button { border: 0; border-radius: 0; background: #1b2028; }
-.seg button.on { background: var(--accent); color: #fff; }
-/* servo bars */
-.bar { position: relative; height: 10px; background: #0d1014; border: 1px solid var(--line); border-radius: 99px; margin: 4px 0 10px; }
-.bar i { position: absolute; top: -3px; width: 4px; height: 14px; background: var(--accent); border-radius: 2px; transform: translateX(-2px); }
-.bar b { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: #3a4350; }
-/* log */
-#log { height: 220px; overflow: auto; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace; background: #0c0f13;
-  border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
-#log div { white-space: pre-wrap; word-break: break-word; }
-#log .warn { color: var(--warn); } #log .err { color: var(--bad); } #log .state { color: #9fb8ff; } #log .cap { color: var(--lock); }
-table.check { width: 100%; border-collapse: collapse; font-size: 13px; }
-table.check td { padding: 4px 2px; border-bottom: 1px solid var(--line); }
-table.check td:last-child { text-align: right; }
-.good { color: var(--ok); } .badt { color: var(--bad); } .mutedt { color: var(--muted); }
-#conn { position: fixed; inset: auto 12px 12px auto; z-index: 20; }
-small.note { color: var(--muted); font-size: 12px; }
+#capture .imgs { display: grid; grid-template-columns: 150px 1fr; gap: 14px; }
+@media (max-width: 560px) { #capture .imgs { grid-template-columns: 100px 1fr; } }
+#capture img { width: 100%; border-radius: 12px; background: #000; display: block; }
+#capture .q { font-size: 19px; font-weight: 650; margin: 16px 0 14px; }
+.btns2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.btns2 button { min-height: 52px; font-size: 16px; }
+
+/* ---------- controls ---------- */
+.seg { display: inline-flex; padding: 3px; gap: 3px; background: var(--soft); border: 1px solid var(--line); border-radius: 14px; }
+.seg button { border: 0; background: transparent; min-height: 40px; border-radius: 11px; padding: 0 16px; color: var(--muted); }
+.seg button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+:root[data-theme="dark"] .seg button.on { background: #2A313C; }
+.seg.full { display: flex; } .seg.full button { flex: 1; }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.line + .line { border-top: 1px solid var(--line); }
+.line .k { font-weight: 550; }
+.pad { display: grid; grid-template-columns: repeat(3, 76px); grid-template-rows: repeat(3, 64px); gap: 10px; justify-content: center; margin: 18px 0 8px; }
+.pad button { font-size: 22px; padding: 0; border-radius: 16px; user-select: none; -webkit-user-select: none; }
+.pad .home { font-size: 13px; font-weight: 700; }
+.toggle { position: relative; width: 56px; height: 32px; border-radius: 99px; border: 1px solid var(--line); background: var(--soft); padding: 0; min-height: 0; }
+.toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s ease; }
+.toggle.on { background: var(--red); border-color: var(--red); } .toggle.on::after { transform: translateX(24px); }
+.toggle.wait { background: var(--amber); border-color: var(--amber); } .toggle.wait::after { transform: translateX(24px); }
+
+/* ---------- sliders ---------- */
+.slider { padding: 10px 0; }
+.slider + .slider { border-top: 1px solid var(--line); }
+.slider .t { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.slider .t span { font-weight: 550; }
+.slider .t b { font-variant-numeric: tabular-nums; font-size: 17px; }
+.slider .t b small { font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 3px; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; margin: 0; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: var(--line); }
+input[type=range]::-moz-range-track { height: 6px; border-radius: 99px; background: var(--line); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -10px; border-radius: 50%;
+  background: #fff; border: 1px solid rgba(0,0,0,.12); box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 1px solid rgba(0,0,0,.12); box-shadow: 0 2px 6px rgba(0,0,0,.25); }
+input[type=range]:disabled { opacity: .35; cursor: default; }
+input[type=range]:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 8px; }
+details.adv { margin-top: 8px; }
+details.adv summary { cursor: pointer; color: var(--blue); font-weight: 550; padding: 10px 0; list-style: none; }
+details.adv summary::-webkit-details-marker { display: none; }
+details.adv summary::before { content: "›"; display: inline-block; margin-right: 6px; transition: transform .2s; }
+details.adv[open] summary::before { transform: rotate(90deg); }
+
+/* ---------- key/value + gauges ---------- */
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; font-variant-numeric: tabular-nums; margin: 0; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; text-align: right; font-weight: 550; }
+.gauge { margin: 6px 0 18px; }
+.gauge .t { display: flex; justify-content: space-between; align-items: baseline; }
+.gauge .t b { font-size: 26px; font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
+.gauge .bar { position: relative; height: 8px; margin-top: 8px; background: var(--soft); border: 1px solid var(--line); border-radius: 99px; }
+.gauge .bar b { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: var(--line); }
+.gauge .bar i { position: absolute; top: -5px; width: 16px; height: 16px; border-radius: 50%; background: var(--blue);
+  border: 3px solid var(--card); transform: translateX(-8px); transition: left .12s linear; }
+.good { color: var(--green); } .badt { color: var(--red); } .mutedt { color: var(--muted); } .warnt { color: var(--amber); }
+
+/* ---------- candidates ---------- */
+#cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.cand { background: var(--soft); border: 1px solid var(--line); border-radius: 16px; padding: 8px; }
+.cand.lock { border: 2px solid var(--blue); } .cand.stopped { opacity: .5; }
+.cand img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #000; border-radius: 10px; display: block; }
+.cand .t { display: flex; justify-content: space-between; margin: 8px 2px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.cand button { width: 100%; min-height: 40px; font-size: 13.5px; }
+.empty { color: var(--muted); padding: 18px 0; text-align: center; }
+
+/* ---------- activity log ---------- */
+#log { max-height: 300px; overflow: auto; margin: 0 -6px; }
+.ev { display: grid; grid-template-columns: 74px 92px 1fr; gap: 10px; align-items: center; padding: 8px 6px; border-radius: 10px; font-size: 13.5px; }
+.ev + .ev { border-top: 1px solid var(--line); }
+.ev time { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+.st { justify-self: start; font-size: 11.5px; font-weight: 700; letter-spacing: .3px; padding: 3px 9px; border-radius: 99px; background: var(--soft); color: var(--muted); white-space: nowrap; }
+.st.sent { color: var(--blue); background: var(--blue-t); }
+.st.run { color: var(--amber); background: var(--amber-t); }
+.st.done { color: var(--green); background: var(--green-t); }
+.st.fail { color: var(--red); background: var(--red-t); }
+.st.warn { color: var(--amber); background: var(--amber-t); }
+.st.state { color: var(--blue); background: var(--blue-t); }
+.ev .msg { min-width: 0; word-break: break-word; }
+.ev .msg small { color: var(--muted); margin-left: 6px; }
+@media (max-width: 560px) { .ev { grid-template-columns: 64px 1fr; } .ev .msg { grid-column: 1 / -1; } }
+.legend { display: flex; gap: 8px; flex-wrap: wrap; }
+.legend .st { font-size: 11px; }
+.btnrow { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>RCWS Stage 1</h1>
-  <span class="chip" id="c-state">Connecting...</span>
-  <span class="chip" id="c-op">-</span>
-  <span class="chip" id="c-guard">STM32 -</span>
-  <span class="chip" id="c-fps">- fps</span>
+  <div class="brand"><b>RCWS</b><span>2-axis visual servo · Stage 1</span></div>
+  <span class="badge" id="b-conn" title="Web link and STM32 link"><i></i><span>Connecting…</span></span>
+  <span class="badge" id="b-guard" title="STM32 safety state"><i></i><span>STM32 –</span></span>
   <span class="spacer"></span>
-  <button id="laser" title="Laser ON/OFF (Shortcut: L). Off on E-STOP and when the STM32 link drops.">LASER OFF</button>
-  <button id="estop" title="Software E-STOP: disables servo torque (Shortcut: Space)">E-STOP</button>
+  <button class="iconbtn ghost" id="theme" aria-label="Toggle light / dark mode" title="Light / dark">
+    <svg id="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+    <svg id="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+  </button>
+  <div class="safety">
+    <button id="reset" disabled title="Release the software E-STOP: press and hold 1 s"><div class="fill" id="reset-fill"></div><span id="reset-t">Reset</span></button>
+    <button id="estop" title="Emergency stop: servo torque off, laser off (Space)">E-STOP</button>
+  </div>
 </header>
 
 <main>
+  <!-- big numbers for the audience -->
+  <section class="kpis" aria-label="Live status">
+    <div class="kpi" id="k-state"><div class="l">Tracking</div><div class="v" id="v-state">–</div><div class="s" id="s-state">–</div></div>
+    <div class="kpi" id="k-mode"><div class="l">Mode</div><div class="v" id="v-mode">–</div><div class="s" id="s-mode">–</div></div>
+    <div class="kpi"><div class="l">Pan</div><div class="v" id="v-pan">–</div><div class="s">servo goal, front = 0°</div></div>
+    <div class="kpi"><div class="l">Tilt</div><div class="v" id="v-tilt">–</div><div class="s">servo goal, front = 0°</div></div>
+    <div class="kpi"><div class="l">Target rate</div><div class="v" id="v-rate">–</div><div class="s" id="s-rate">pan / tilt °/s</div></div>
+    <div class="kpi" id="k-fps"><div class="l">Camera</div><div class="v" id="v-fps">–</div><div class="s" id="s-fps">–</div></div>
+  </section>
+
   <div class="col">
-    <section id="capture">
-      <h2>New Target Captured</h2>
-      <div class="imgs">
-        <img id="cap-crop" alt="Captured target">
-        <img id="cap-full" alt="Full frame at capture">
-      </div>
-      <div class="q" id="cap-q">Tracking now. Keep tracking this target?</div>
-      <div class="btns">
-        <button class="primary" id="cap-keep">Keep Tracking</button>
-        <button id="cap-stop">Stop Tracking</button>
-      </div>
-      <div class="more" id="cap-more"></div>
+    <section class="card" id="capture" aria-live="polite">
+      <h2>New target <small id="cap-more"></small></h2>
+      <div class="imgs"><img id="cap-crop" alt="Captured target"><img id="cap-full" alt="Full frame at capture"></div>
+      <div class="q" id="cap-q">Tracking now. Keep tracking?</div>
+      <div class="btns2"><button class="primary" id="cap-keep">Keep tracking</button><button id="cap-stop">Stop tracking</button></div>
     </section>
 
-    <section>
-      <h2>Live View <small class="note">- Click a target on screen to lock on</small></h2>
-      <div class="view">
-        <img id="live" alt="Live view" src="/stream.mjpg">
-        <div class="hint" id="view-hint">-</div>
-      </div>
+    <section class="card o-view">
+      <h2>Live view <small>Click a target to lock on</small></h2>
+      <div class="view"><img id="live" alt="Live view" src="/stream.mjpg"><div class="hint" id="view-hint">–</div></div>
     </section>
 
-    <section>
-      <h2>Candidates</h2>
+    <section class="card o-cands">
+      <h2>Targets in view <small id="stopped-note"></small></h2>
       <div id="cands"><div class="empty">No targets in view.</div></div>
-      <div class="row" style="margin-top:10px">
-        <button id="clear-stops">Clear Excluded List</button>
-        <small class="note" id="stopped-note"></small>
-      </div>
+      <div class="btnrow"><button id="clear-stops">Clear excluded list</button></div>
     </section>
 
-    <section>
-      <h2>Log &amp; Events</h2>
+    <section class="card o-log">
+      <h2>Activity
+        <span class="legend"><span class="st sent">SENT</span><span class="st run">RUNNING</span><span class="st done">DONE</span></span>
+      </h2>
       <div id="log"></div>
     </section>
   </div>
 
   <div class="col">
-    <section>
-      <h2>Tracked Target</h2>
-      <dl class="kv" id="tgt">
-        <dt>State</dt><dd id="t-state">-</dd>
-        <dt>Target ID</dt><dd id="t-id">-</dd>
-        <dt>Class</dt><dd id="t-cls">-</dd>
-        <dt>Aim Output</dt><dd id="t-aim">-</dd>
-        <dt>Azimuth (psi)</dt><dd id="t-psi">-</dd>
-        <dt>Elevation (theta)</dt><dd id="t-theta">-</dd>
-        <dt>Angular Rate</dt><dd id="t-rate">-</dd>
-        <dt>Image Pos</dt><dd id="t-px">-</dd>
-        <dt>Size / Range</dt><dd id="t-size">-</dd>
-      </dl>
-      <div class="row" style="margin-top:10px">
-        <span class="note">Detect Class</span>
-        <div class="seg" id="cls">
-          <button data-c="phone">Phone</button><button data-c="ball">Ball</button><button data-c="person">Person</button>
-        </div>
+    <section class="card o-ctl">
+      <h2>Control <span class="badge" id="b-act" style="height:28px"><i></i><span>–</span></span></h2>
+      <div class="seg full" id="mode"><button data-m="auto">Auto track</button><button data-m="manual">Manual</button></div>
+      <div class="pad" id="pad">
+        <span></span><button data-j="0,1" aria-label="Up">▲</button><span></span>
+        <button data-j="-1,0" aria-label="Left">◀</button><button class="home" id="home">HOME</button><button data-j="1,0" aria-label="Right">▶</button>
+        <span></span><button data-j="0,-1" aria-label="Down">▼</button><span></span>
       </div>
-      <div class="row" style="margin-top:10px">
-        <span class="note">Lock-On</span>
-        <div class="seg" id="lockon">
-          <button data-v="on">ON</button><button data-v="off">OFF</button>
-        </div>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <span class="note" style="min-width:150px">Acquire conf <b id="thr-acq-v">-</b></span>
-        <input type="range" id="thr-acq" min="0.15" max="0.95" step="0.05" style="flex:1">
-      </div>
-      <div class="row">
-        <span class="note" style="min-width:150px">Track conf <b id="thr-trk-v">-</b></span>
-        <input type="range" id="thr-trk" min="0.15" max="0.95" step="0.05" style="flex:1">
-      </div>
-      <h2 style="margin-top:14px">Tuning (live)</h2>
-      <div class="row"><span class="note" style="min-width:150px">Pan speed K <b id="tk-pan-v">-</b> /s</span>
-        <input type="range" id="tk-pan" min="1" max="20" step="0.5" style="flex:1"></div>
-      <div class="row"><span class="note" style="min-width:150px">Tilt speed K <b id="tk-tilt-v">-</b> /s</span>
-        <input type="range" id="tk-tilt" min="1" max="20" step="0.5" style="flex:1"></div>
-      <div class="row"><span class="note" style="min-width:150px">Damping D <b id="tk-d-v">-</b></span>
-        <input type="range" id="tk-d" min="0" max="15" step="0.5" style="flex:1"></div>
-      <div class="row"><span class="note" style="min-width:150px">Lead <b id="tk-lead-v">-</b> ms</span>
-        <input type="range" id="tk-lead" min="0" max="100" step="5" style="flex:1"></div>
-      <div class="row"><span class="note" style="min-width:150px">Deadband pan <b id="tk-dbp-v">-</b> deg</span>
-        <input type="range" id="tk-dbp" min="0" max="4" step="0.05" style="flex:1"></div>
-      <div class="row"><span class="note" style="min-width:150px">Deadband tilt <b id="tk-dbt-v">-</b> deg</span>
-        <input type="range" id="tk-dbt" min="0" max="4" step="0.05" style="flex:1"></div>
-      <div class="row"><span class="note" style="min-width:150px">Hold zone <b id="tk-hold-v">-</b> % of box</span>
-        <input type="range" id="tk-hold" min="0" max="40" step="1" style="flex:1"></div>
-      <div class="row"><button id="tk-team" title="Team firmware gains converted (start point)">Team preset</button></div>
-      <h2 style="margin-top:14px">Camera</h2>
-      <div class="row"><span class="note">Exposure</span>
-        <div class="seg" id="cammode"><button data-v="auto">Auto</button><button data-v="manual">Manual</button></div></div>
-      <div class="row"><span class="note" style="min-width:150px">Exposure <b id="cam-exp-v">-</b> us</span>
-        <input type="range" id="cam-exp" min="100" max="8000" step="100" style="flex:1"></div>
-      <div class="row"><span class="note" style="min-width:150px">Gain <b id="cam-gain-v">-</b></span>
-        <input type="range" id="cam-gain" min="1" max="16" step="0.5" style="flex:1"></div>
-      <small class="note">Dark: longer exposure or higher gain. Fast target: short exposure (less blur) + higher gain.</small><br>
-      <small class="note">K: higher = follows faster (too high: overshoot / shake). D: brakes overshoot. Lead: aims ahead by the delay.</small><br>
-      <small class="note">Acquire: needed to lock a NEW object (high = no look-alikes). Track: enough to keep following the locked one (low = no drop-outs).</small>
+      <p class="sub" style="text-align:center;margin:0 0 6px">Hold to move (or arrow keys). Switches to Manual.</p>
+      <div class="line"><span class="k">Laser <span class="sub" id="laser-s">off</span></span><button class="toggle" id="laser" aria-label="Laser" title="Laser on / off (L)"></button></div>
     </section>
 
-    <section>
-      <h2>Controls</h2>
-      <div class="row" style="justify-content:space-between">
-        <div class="seg" id="mode">
-          <button data-m="auto">Auto Track</button><button data-m="manual">Manual</button>
-        </div>
-        <span class="chip" id="c-act">-</span>
-      </div>
-      <div style="margin:12px 0 4px" class="pad" id="pad">
-        <span></span><button data-j="0,1" aria-label="Up">&#9650;</button><span></span>
-        <button data-j="-1,0" aria-label="Left">&#9664;</button><button class="home" id="home">HOME</button><button data-j="1,0" aria-label="Right">&#9654;</button>
-        <span></span><button data-j="0,-1" aria-label="Down">&#9660;</button><span></span>
-      </div>
-      <small class="note" id="jog-note">Moves only while held (or Arrow keys). Switches to Manual mode.</small>
-    </section>
-
-    <section>
-      <h2>Servo Angle <small class="note">(STM32 goal, Home = 0&deg;)</small></h2>
-      <div class="row" style="justify-content:space-between"><span>Pan (ID 2)</span><b id="s-pan">-</b></div>
-      <div class="bar"><b></b><i id="s-pan-i" style="left:50%"></i></div>
-      <div class="row" style="justify-content:space-between"><span>Tilt (ID 1)</span><b id="s-tilt">-</b></div>
-      <div class="bar"><b></b><i id="s-tilt-i" style="left:50%"></i></div>
-      <dl class="kv"><dt>Goal count</dt><dd id="s-cnt">-</dd><dt>Front pose</dt><dd id="s-home">-</dd></dl>
-      <div class="row" style="margin-top:10px">
-        <button id="set-home" disabled>Set current pose as home</button>
-      </div>
-      <small class="note">Teach the front once: E-STOP (servos go limp) &rarr; turn the gimbal by hand to face front
-        &rarr; Set home &rarr; Clear E-STOP. Each servo stores it and reports 2048 there.</small>
-    </section>
-
-    <section>
-      <h2>Status</h2>
+    <section class="card o-tgt">
+      <h2>Target</h2>
+      <div class="line"><span class="k">Detect</span>
+        <div class="seg" id="cls"><button data-c="phone">Phone</button><button data-c="ball">Ball</button><button data-c="person">Person</button></div></div>
+      <div class="line"><span class="k">Lock-On</span><div class="seg" id="lockon"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+      <div class="slider"><div class="t"><span>Acquire confidence</span><b id="thr-acq-v">–</b></div>
+        <input type="range" id="thr-acq" min="0.15" max="0.95" step="0.05" aria-label="Acquire confidence"></div>
+      <div class="slider"><div class="t"><span>Track confidence</span><b id="thr-trk-v">–</b></div>
+        <input type="range" id="thr-trk" min="0.15" max="0.95" step="0.05" aria-label="Track confidence"></div>
+      <p class="sub" style="margin:6px 0 14px">Acquire locks a new object (high rejects look-alikes). Track keeps the locked one (low avoids drop-outs).</p>
       <dl class="kv">
-        <dt>Camera</dt><dd id="d-fps">-</dd>
-        <dt>Proc Time (avg)</dt><dd id="d-proc">-</dd>
-        <dt>Hailo Latency</dt><dd id="d-det">-</dd>
-        <dt>Dropped Frames</dt><dd id="d-drop">-</dd>
-        <dt>Image Quality</dt><dd id="d-q">-</dd>
-        <dt>CPU Temp</dt><dd id="d-temp">-</dd>
-        <dt>Power / Throttle</dt><dd id="d-thr">-</dd>
-        <dt>STM32 State</dt><dd id="d-guard">-</dd>
-        <dt>Pi TX / Write Err</dt><dd id="d-tx">-</dd>
-        <dt>STM32 RX OK / Err</dt><dd id="d-rx">-</dd>
+        <dt>Target</dt><dd id="t-id">–</dd>
+        <dt>Aim output</dt><dd id="t-aim">–</dd>
+        <dt>Azimuth / elevation</dt><dd id="t-ang">–</dd>
+        <dt>Image position</dt><dd id="t-px">–</dd>
+        <dt>Size / range</dt><dd id="t-size">–</dd>
       </dl>
     </section>
 
-    <section>
-      <h2>Connection Check</h2>
-      <table class="check">
-        <tr><td>Camera</td><td id="k-camera" class="mutedt">-</td></tr>
-        <tr><td>Hailo Detector</td><td id="k-detector" class="mutedt">-</td></tr>
-        <tr><td>STM32 Link</td><td id="k-link" class="mutedt">-</td></tr>
-        <tr><td>Pan Servo (ID 2)</td><td id="k-pan" class="mutedt">-</td></tr>
-        <tr><td>Tilt Servo (ID 1)</td><td id="k-tilt" class="mutedt">-</td></tr>
-        <tr><td>WebSocket</td><td id="k-web" class="mutedt">-</td></tr>
-      </table>
-      <div class="row" style="margin-top:10px">
-        <button id="selftest">Run Check</button>
-        <small class="note">Servo ping is checked once at STM32 boot.</small>
-      </div>
+    <section class="card o-tune">
+      <h2>Tuning <small>applied live</small></h2>
+      <div class="slider"><div class="t"><span>Pan speed K</span><b><span id="tk-pan-v">–</span><small>/s</small></b></div><input type="range" id="tk-pan" min="1" max="20" step="0.5" aria-label="Pan speed"></div>
+      <div class="slider"><div class="t"><span>Tilt speed K</span><b><span id="tk-tilt-v">–</span><small>/s</small></b></div><input type="range" id="tk-tilt" min="1" max="20" step="0.5" aria-label="Tilt speed"></div>
+      <div class="slider"><div class="t"><span>Damping D</span><b id="tk-d-v">–</b></div><input type="range" id="tk-d" min="0" max="15" step="0.5" aria-label="Damping"></div>
+      <div class="slider"><div class="t"><span>Hold zone</span><b><span id="tk-hold-v">–</span><small>% of box</small></b></div><input type="range" id="tk-hold" min="0" max="40" step="1" aria-label="Hold zone"></div>
+      <details class="adv"><summary>More</summary>
+        <div class="slider"><div class="t"><span>Lead</span><b><span id="tk-lead-v">–</span><small>ms</small></b></div><input type="range" id="tk-lead" min="0" max="100" step="5" aria-label="Lead"></div>
+        <div class="slider"><div class="t"><span>Deadband pan</span><b><span id="tk-dbp-v">–</span><small>°</small></b></div><input type="range" id="tk-dbp" min="0" max="4" step="0.05" aria-label="Deadband pan"></div>
+        <div class="slider"><div class="t"><span>Deadband tilt</span><b><span id="tk-dbt-v">–</span><small>°</small></b></div><input type="range" id="tk-dbt" min="0" max="4" step="0.05" aria-label="Deadband tilt"></div>
+        <div class="btnrow"><button id="tk-team" title="Team firmware gains converted to these units (start point)">Team preset</button></div>
+      </details>
+      <p class="sub" style="margin:10px 0 0">K higher follows faster (too high overshoots). D brakes overshoot. Hold zone stops shaking on close objects.</p>
     </section>
 
-    <section>
-      <h2>System</h2>
-      <div class="row">
-        <button id="quit">Stop Tracker</button>
-        <a id="launcher" style="color:var(--accent)" href="#">Open Launcher (Start/Stop)</a>
-      </div>
+    <section class="card o-cam">
+      <h2>Camera</h2>
+      <div class="seg full" id="cammode"><button data-v="auto">Auto exposure</button><button data-v="manual">Manual</button></div>
+      <div class="slider"><div class="t"><span>Exposure</span><b><span id="cam-exp-v">–</span><small>µs</small></b></div><input type="range" id="cam-exp" min="100" max="8000" step="100" aria-label="Exposure"></div>
+      <div class="slider"><div class="t"><span>Gain</span><b id="cam-gain-v">–</b></div><input type="range" id="cam-gain" min="1" max="16" step="0.5" aria-label="Gain"></div>
+      <p class="sub" style="margin:6px 0 0">Dark: longer exposure or more gain. Fast target: short exposure + more gain.</p>
+    </section>
+
+    <section class="card o-servo">
+      <h2>Servos <small id="s-home">–</small></h2>
+      <div class="gauge"><div class="t"><span>Pan · ID 2</span><b id="s-pan">–</b></div><div class="bar"><b></b><i id="s-pan-i" style="left:50%"></i></div></div>
+      <div class="gauge"><div class="t"><span>Tilt · ID 1</span><b id="s-tilt">–</b></div><div class="bar"><b></b><i id="s-tilt-i" style="left:50%"></i></div></div>
+      <dl class="kv"><dt>Goal count</dt><dd id="s-cnt">–</dd></dl>
+      <div class="btnrow"><button id="set-home" disabled>Set current pose as front</button></div>
+      <p class="sub" style="margin:10px 0 0">E-STOP → turn the gimbal to face front by hand → Set → Reset.</p>
+    </section>
+
+    <section class="card o-health">
+      <h2>Health <button id="selftest" style="min-height:34px">Run check</button></h2>
+      <dl class="kv">
+        <dt>Camera</dt><dd id="k-camera" class="mutedt">–</dd>
+        <dt>Hailo detector</dt><dd id="k-detector" class="mutedt">–</dd>
+        <dt>STM32 link</dt><dd id="k-link" class="mutedt">–</dd>
+        <dt>Pan servo</dt><dd id="k-pan" class="mutedt">–</dd>
+        <dt>Tilt servo</dt><dd id="k-tilt" class="mutedt">–</dd>
+        <dt>Web link</dt><dd id="k-web" class="mutedt">–</dd>
+      </dl>
+      <details class="adv"><summary>Details</summary>
+        <dl class="kv">
+          <dt>Processing (avg)</dt><dd id="d-proc">–</dd>
+          <dt>Hailo latency</dt><dd id="d-det">–</dd>
+          <dt>Dropped frames</dt><dd id="d-drop">–</dd>
+          <dt>Image quality</dt><dd id="d-q">–</dd>
+          <dt>CPU temperature</dt><dd id="d-temp">–</dd>
+          <dt>Power</dt><dd id="d-thr">–</dd>
+          <dt>Pi TX / write err</dt><dd id="d-tx">–</dd>
+          <dt>STM32 RX ok / err</dt><dd id="d-rx">–</dd>
+        </dl>
+      </details>
+      <div class="btnrow"><button id="quit">Stop tracker</button><a id="launcher" href="#" style="align-self:center">Launcher ↗</a></div>
     </section>
   </div>
 </main>
@@ -278,39 +343,94 @@ small.note { color: var(--muted); font-size: 12px; }
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const AIM_EN = { FOLLOW: "FOLLOW", PREDICT: "PREDICT", HOLD: "HOLD" };
-const STATE_EN = { SEARCH: "SEARCH", ACQUIRE: "ACQUIRE", TRACK: "TRACK", COAST: "COAST", REACQ: "REACQ" };
-const ACT_EN = { AUTO: "AUTO", MANUAL: "MANUAL (HOLD)", JOG: "JOG", HOME: "HOMING", ESTOP: "E-STOP" };
-const GUARD_EN = { RUN: "RUN", HOLD: "HOLD", TORQUE_OFF: "TORQUE OFF", RAMP: "RAMP", ESTOP: "E-STOP", "-": "-" };
 const CLS_EN = { phone: "Phone", ball: "Ball", person: "Person" };
+const GUARD_EN = { RUN: "Run", HOLD: "Hold", TORQUE_OFF: "Torque off", RAMP: "Ramp", ESTOP: "E-STOP", "-": "–" };
+const ACT_EN = { AUTO: "Auto", MANUAL: "Manual", JOG: "Jog", HOME: "Homing", ESTOP: "E-STOP" };
 let ws = null, st = null, capQueue = [], answered = new Set(), jogTimer = null, jogVec = [0, 0];
 $("launcher").href = `${location.protocol}//${location.hostname}:8000/`;
 
-function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
-function chip(el, text, cls) { el.textContent = text; el.className = "chip" + (cls ? " " + cls : ""); }
-function fmt(v, d = 1, u = "") { return v == null || Number.isNaN(v) ? "-" : v.toFixed(d) + u; }
-function clock() { const d = new Date(); return d.toTimeString().slice(0, 8); }
-function log(text, cls = "") {
-  const L = $("log"), atBottom = L.scrollTop + L.clientHeight >= L.scrollHeight - 4;
-  const div = document.createElement("div");
-  div.className = cls; div.textContent = `${clock()}  ${text}`;
-  L.appendChild(div);
-  while (L.childNodes.length > 400) L.removeChild(L.firstChild);
-  if (atBottom) L.scrollTop = L.scrollHeight;
+/* ---------- helpers ---------- */
+const fmt = (v, d = 1, u = "") => v == null || Number.isNaN(v) ? "–" : v.toFixed(d) + u;
+const clock = () => new Date().toTimeString().slice(0, 8);
+function badge(el, text, cls) { el.className = "badge" + (cls ? " " + cls : ""); el.querySelector("span").textContent = text; }
+function kpi(id, cls) { const e = $(id); e.className = "kpi" + (cls ? " " + cls : ""); }
+
+/* ---------- theme ---------- */
+function paintTheme() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  $("ic-sun").style.display = dark ? "" : "none";
+  $("ic-moon").style.display = dark ? "none" : "";
+}
+$("theme").onclick = () => {
+  const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("rcws-theme", t); } catch (e) {}
+  paintTheme();
+};
+paintTheme();
+
+/* ---------- activity log with command feedback ---------- */
+let rid = 1;
+const pending = new Map();   // rid -> { row, t0, label, done (fn) }
+function addRow(stCls, stText, text) {
+  const L = $("log"), atTop = L.scrollTop < 8;
+  const r = document.createElement("div");
+  r.className = "ev";
+  r.innerHTML = `<time>${clock()}</time><span class="st ${stCls}">${stText}</span><span class="msg"></span>`;
+  r.querySelector(".msg").textContent = text;
+  L.prepend(r);
+  while (L.childNodes.length > 300) L.removeChild(L.lastChild);
+  if (atTop) L.scrollTop = 0;
+  return r;
+}
+function setRow(r, stCls, stText, note) {
+  const s = r.querySelector(".st"); s.className = "st " + stCls; s.textContent = stText;
+  r.querySelector("time").textContent = clock();
+  if (note) { let n = r.querySelector(".msg small"); if (!n) { n = document.createElement("small"); r.querySelector(".msg").appendChild(n); } n.textContent = note; }
+}
+/* send a command; label = what the operator did; done(st) = state that proves it took effect */
+function cmd(o, label, done) {
+  if (!ws || ws.readyState !== 1) { addRow("fail", "NOT SENT", `${label} — web link down`); return; }
+  const id = rid++;
+  ws.send(JSON.stringify(Object.assign({ rid: id }, o)));
+  const row = addRow("sent", "SENT", label);
+  const p = { row, t0: performance.now(), label, done };
+  p.timer = setTimeout(() => { if (pending.get(id) === p) { pending.delete(id); setRow(row, "fail", "NO REPLY"); } }, done ? 8000 : 2500);
+  pending.set(id, p);
+}
+function onAck(m) {
+  const p = pending.get(m.rid);
+  if (!p) return false;
+  const ms = Math.round(performance.now() - p.t0);
+  const note = m.level === "ack" ? `${ms} ms` : `${m.text} · ${ms} ms`;
+  if (p.done && !p.done(st)) { setRow(p.row, "run", "RUNNING", note); p.acked = true; }
+  else { pending.delete(m.rid); clearTimeout(p.timer); setRow(p.row, "done", "DONE", note); }
+  return true;
+}
+function checkRunning() {
+  for (const [id, p] of pending) if (p.acked && p.done && p.done(st)) {
+    pending.delete(id); clearTimeout(p.timer); setRow(p.row, "done", "DONE", `${Math.round(performance.now() - p.t0)} ms`);
+  }
 }
 
+/* ---------- websocket ---------- */
+let wsUp = false;
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  ws.onopen = () => { $("k-web").textContent = "Connected"; $("k-web").className = "good"; log("WebSocket connected"); };
+  ws.onopen = () => { wsUp = true; $("k-web").textContent = "Connected"; $("k-web").className = "good"; addRow("done", "LINK", "Web link connected"); paintConn(); };
   ws.onclose = () => {
-    chip($("c-state"), "Disconnected - Reconnecting", "bad");
-    $("k-web").textContent = "Disconnected"; $("k-web").className = "badt";
+    if (wsUp) addRow("fail", "LINK", "Web link lost — reconnecting");
+    wsUp = false; $("k-web").textContent = "Disconnected"; $("k-web").className = "badt"; paintConn();
     setTimeout(connect, 1500);
   };
   ws.onmessage = (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     if (m.type === "status") onStatus(m);
-    else if (m.type === "event") log(m.text, m.level === "warn" ? "warn" : m.level === "state" ? "state" : "");
+    else if (m.type === "event") {
+      if (m.rid != null && onAck(m)) return;
+      if (m.level === "ack") return;
+      addRow(m.level === "warn" ? "warn" : m.level === "state" ? "state" : "", m.level === "warn" ? "WARN" : m.level === "state" ? "STATE" : "INFO", m.text);
+    }
     else if (m.type === "capture") onCapture(m.capture, true);
     else if (m.type === "hello") (m.captures || []).slice(-1).forEach((c) => onCapture(c, false));
     else if (m.type === "sys") onSys(m);
@@ -318,115 +438,133 @@ function connect() {
     else if (m.type === "answered") { capQueue = capQueue.filter((q) => q.track !== m.track); showCapture(); }
   };
 }
+function paintConn() {
+  const L = (st && st.link) || {};
+  if (!wsUp) badge($("b-conn"), "Disconnected", "bad");
+  else if (!L.open) badge($("b-conn"), "Waiting · no STM32 port", "warn");
+  else if (!L.fresh) badge($("b-conn"), "Waiting · STM32 silent", "warn");
+  else badge($("b-conn"), "Connected", "ok");
+}
 
+/* ---------- status ---------- */
 function onStatus(s) {
   if (!s.state) return;
   st = s;
-  const sc = s.state === "TRACK" ? "ok" : s.state === "SEARCH" ? "" : "warn";
-  chip($("c-state"), `${STATE_EN[s.state] || s.state}${s.lock >= 0 ? " #" + s.lock : ""}`, sc);
-  const act = s.op.activity;
-  chip($("c-op"), ACT_EN[act] || act, act === "ESTOP" ? "bad" : act === "AUTO" ? "ok" : "warn");
-  chip($("c-act"), ACT_EN[act] || act, act === "ESTOP" ? "bad" : act === "AUTO" ? "ok" : "warn");
-  chip($("c-fps"), `${fmt(s.fps, 0)} fps`, s.fps > 50 ? "" : "warn");
   const L = s.link || {};
-  if (!L.open) chip($("c-guard"), "STM32 Disconnected", "warn");
-  else if (!L.fresh) chip($("c-guard"), "STM32 No Reply", "bad");
-  else chip($("c-guard"), `STM32 ${GUARD_EN[L.guard] || L.guard}`, L.guard === "ESTOP" || L.guard === "TORQUE_OFF" ? "bad" : L.guard === "RUN" ? "ok" : "");
-  // emergency stop button
-  const e = $("estop");
-  if (s.op.estop) { e.textContent = "CLEAR E-STOP"; e.classList.add("clear"); }
-  else { e.textContent = "E-STOP"; e.classList.remove("clear"); }
-  $("set-home").disabled = !s.op.estop;
-  // laser: armed = switch on (Pi), lit = STM32 reports the pin high
-  const lz = $("laser"), lit = !!(L.open && L.laser);
-  lz.textContent = lit ? "LASER ON" : s.op.laser ? "LASER ON (waiting STM32)" : "LASER OFF";
-  lz.classList.toggle("lit", lit);
-  lz.classList.toggle("armed", !!s.op.laser && !lit);
-  lz.disabled = !!s.op.estop;
-  // target
-  $("t-state").textContent = STATE_EN[s.state] || s.state;
-  $("t-id").textContent = s.lock >= 0 ? "#" + s.lock : "-";
-  $("t-cls").textContent = CLS_EN[s.cls] || s.cls;
-  $("t-aim").textContent = AIM_EN[s.aim] || s.aim;
+  paintConn();
+  if (!L.open || !L.fresh) badge($("b-guard"), "STM32 –", "");
+  else badge($("b-guard"), `STM32 ${GUARD_EN[L.guard] || L.guard}`, L.guard === "ESTOP" || L.guard === "TORQUE_OFF" ? "bad" : L.guard === "RUN" ? "ok" : "info");
+
+  // safety
+  const e = $("estop"), est = !!s.op.estop;
+  e.textContent = est ? "STOPPED" : "E-STOP"; e.classList.toggle("active", est);
+  $("reset").disabled = !est;
+  $("set-home").disabled = !est;
+
+  // KPIs
+  const lockTxt = s.lock >= 0 ? ` #${s.lock}` : "";
+  $("v-state").textContent = s.state;
+  $("s-state").textContent = `${s.lock >= 0 ? "#" + s.lock + " " : ""}${CLS_EN[s.cls] || s.cls} · aim ${s.aim}`;
+  kpi("k-state", s.state === "TRACK" ? "ok" : s.state === "SEARCH" ? "" : "warn");
+  const act = s.op.activity;
+  $("v-mode").textContent = ACT_EN[act] || act;
+  $("s-mode").textContent = s.op.lock_on ? "Lock-On on" : "Lock-On off";
+  kpi("k-mode", act === "ESTOP" ? "bad" : act === "AUTO" ? "info" : "warn");
+  badge($("b-act"), ACT_EN[act] || act, act === "ESTOP" ? "bad" : act === "AUTO" ? "info" : "warn");
   const T = s.target;
-  $("t-psi").textContent = T ? fmt(T.psi, 2, " deg") : "-";
-  $("t-theta").textContent = T ? fmt(T.theta, 2, " deg") : "-";
-  $("t-rate").textContent = T ? `${fmt(T.psi_d, 1)} / ${fmt(T.theta_d, 1)} deg/s` : "-";
-  $("t-px").textContent = T ? `(${fmt(T.u, 0)}, ${fmt(T.v, 0)}) px` : "-";
-  $("t-size").textContent = T ? `${fmt(T.w, 0)}x${fmt(T.h, 0)} px / ${fmt(T.range, 1, " m")}` : "-";
-  document.querySelectorAll("#cls button").forEach((b) => b.classList.toggle("on", b.dataset.c === s.cls));
-  document.querySelectorAll("#mode button").forEach((b) => b.classList.toggle("on", (b.dataset.m === "auto") === (s.op.mode === "AUTO")));
-  document.querySelectorAll("#lockon button").forEach((b) => b.classList.toggle("on", (b.dataset.v === "on") === !!s.op.lock_on));
-  if (s.op.k_pan !== undefined) {
-    const T = [["tk-pan", s.op.k_pan, 1], ["tk-tilt", s.op.k_tilt, 1], ["tk-d", s.op.d, 1], ["tk-lead", s.op.lead_ms, 0],
-               ["tk-dbp", s.op.db_pan, 2], ["tk-hold", s.op.hold, 0], ["tk-dbt", s.op.db_tilt, 2], ["cam-exp", s.op.exp_us, 0], ["cam-gain", s.op.gain, 1]];
-    T.forEach(([id, v, d]) => { $(id + "-v").textContent = fmt(v, d); if (document.activeElement !== $(id)) $(id).value = v; });
-  }
-  document.querySelectorAll("#cammode button").forEach((b) => b.classList.toggle("on", (b.dataset.v === "manual") === !!s.op.cam_manual));
+  $("v-rate").innerHTML = T ? `${fmt(T.psi_d, 0)}<small>/</small>${fmt(T.theta_d, 0)}` : "–";
+  $("v-fps").innerHTML = `${fmt(s.fps, 0)}<small>fps</small>`;
+  $("s-fps").textContent = s.det_ms > 0 ? `Hailo ${fmt(s.det_ms, 1)} ms · proc ${fmt(s.proc_ms, 1)} ms` : `proc ${fmt(s.proc_ms, 1)} ms`;
+  kpi("k-fps", s.fps > 50 ? "" : "warn");
+
+  // laser
+  const lit = !!(L.open && L.laser), lz = $("laser");
+  lz.classList.toggle("on", lit); lz.classList.toggle("wait", !!s.op.laser && !lit);
+  lz.disabled = est;
+  $("laser-s").textContent = lit ? "on" : s.op.laser ? "waiting STM32" : "off";
+
+  // target card
+  $("t-id").textContent = s.lock >= 0 ? `#${s.lock} · ${CLS_EN[s.cls] || s.cls}` : "–";
+  $("t-aim").textContent = s.aim;
+  $("t-ang").textContent = T ? `${fmt(T.psi, 2)}° / ${fmt(T.theta, 2)}°` : "–";
+  $("t-px").textContent = T ? `${fmt(T.u, 0)}, ${fmt(T.v, 0)} px` : "–";
+  $("t-size").textContent = T ? `${fmt(T.w, 0)}×${fmt(T.h, 0)} px · ${fmt(T.range, 1, " m")}` : "–";
+  const on = (sel, f) => document.querySelectorAll(sel).forEach((b) => b.classList.toggle("on", f(b)));
+  on("#cls button", (b) => b.dataset.c === s.cls);
+  on("#mode button", (b) => (b.dataset.m === "auto") === (s.op.mode === "AUTO"));
+  on("#lockon button", (b) => (b.dataset.v === "on") === !!s.op.lock_on);
+  on("#cammode button", (b) => (b.dataset.v === "manual") === !!s.op.cam_manual);
   $("cam-exp").disabled = $("cam-gain").disabled = !s.op.cam_manual;
-  if (s.op.thr_acq !== undefined) {
-    $("thr-acq-v").textContent = fmt(s.op.thr_acq, 2);
-    $("thr-trk-v").textContent = fmt(s.op.thr_trk, 2);
-    if (document.activeElement !== $("thr-acq")) $("thr-acq").value = s.op.thr_acq;
-    if (document.activeElement !== $("thr-trk")) $("thr-trk").value = s.op.thr_trk;
+  const sliders = [["thr-acq", s.op.thr_acq, 2], ["thr-trk", s.op.thr_trk, 2], ["tk-pan", s.op.k_pan, 1], ["tk-tilt", s.op.k_tilt, 1],
+                   ["tk-d", s.op.d, 1], ["tk-lead", s.op.lead_ms, 0], ["tk-dbp", s.op.db_pan, 2], ["tk-dbt", s.op.db_tilt, 2],
+                   ["tk-hold", s.op.hold, 0], ["cam-exp", s.op.exp_us, 0], ["cam-gain", s.op.gain, 1]];
+  for (const [id, v, d] of sliders) {
+    if (v === undefined) continue;
+    $(id + "-v").textContent = fmt(v, d);
+    if (document.activeElement !== $(id) && !dragging.has(id)) $(id).value = v;
   }
-  $("view-hint").textContent = `${AIM_EN[s.aim] || s.aim} | Frame ${s.frame}`;
-  // servo
-  if (L.open && L.guard !== "-") {
-    $("s-pan").textContent = fmt(L.pan_deg, 1, " deg");
-    $("s-tilt").textContent = fmt(L.tilt_deg, 1, " deg");
+  $("view-hint").textContent = `${s.state}${lockTxt} · ${s.aim} · frame ${s.frame}`;
+
+  // servos
+  if (L.open && L.fresh) {
+    $("v-pan").innerHTML = `${fmt(L.pan_deg, 1)}<small>°</small>`;
+    $("v-tilt").innerHTML = `${fmt(L.tilt_deg, 1)}<small>°</small>`;
+    $("s-pan").textContent = fmt(L.pan_deg, 1, "°");
+    $("s-tilt").textContent = fmt(L.tilt_deg, 1, "°");
     $("s-pan-i").style.left = `${50 + 50 * Math.max(-1, Math.min(1, L.pan_deg / 125))}%`;
     $("s-tilt-i").style.left = `${50 + 50 * Math.max(-1, Math.min(1, L.tilt_deg / 45))}%`;
     $("s-cnt").textContent = `${L.pan_goal} / ${L.tilt_goal}`;
-    $("s-home").textContent = (L.flags & 0x80) ? "set in this session" : "as stored in the servos";
-  }
-  // dashboard
-  $("d-fps").textContent = `${fmt(s.fps, 1)} fps`;
+    $("s-home").textContent = (L.flags & 0x80) ? "front set this session" : "front as stored in servos";
+  } else { $("v-pan").textContent = "–"; $("v-tilt").textContent = "–"; }
+
+  // health details
   $("d-proc").textContent = fmt(s.proc_ms, 2, " ms");
-  $("d-det").textContent = s.det_ms > 0 ? fmt(s.det_ms, 1, " ms") : "-";
+  $("d-det").textContent = s.det_ms > 0 ? fmt(s.det_ms, 1, " ms") : "–";
   $("d-drop").textContent = String(s.drop);
-  $("d-q").textContent = s.quality ? ["DARK", "GLARE", "BLUR"].filter((_, i) => s.quality & (1 << i)).join(", ") : "OK";
-  $("d-q").className = s.quality ? "badt" : "";
-  $("d-guard").textContent = L.open ? (L.fresh ? GUARD_EN[L.guard] || L.guard : "No Reply") : "Disconnected";
-  $("d-tx").textContent = L.open ? `${L.sent} / ${L.werr}` : "-";
-  $("d-rx").textContent = L.open && L.fresh ? `${L.rx_ok} / ${L.rx_err}` : "-";
+  $("d-q").textContent = s.quality ? ["Dark", "Glare", "Blur"].filter((_, i) => s.quality & (1 << i)).join(", ") : "OK";
+  $("d-q").className = s.quality ? "warnt" : "";
+  $("d-tx").textContent = L.open ? `${L.sent} / ${L.werr}` : "–";
+  $("d-rx").textContent = L.open && L.fresh ? `${L.rx_ok} / ${L.rx_err}` : "–";
   renderCands(s);
+  checkRunning();
 }
 
+/* ---------- candidates ---------- */
 let lastCandKey = "", thumbTick = 0;
 function renderCands(s) {
   const tracks = (s.tracks || []).filter((k) => k.st !== "TENT");
   const key = tracks.map((k) => `${k.id}${k.lock ? "L" : ""}${k.stopped ? "S" : ""}`).join(",");
-  const now = Date.now();
-  const refresh = now - thumbTick > 1000;
+  const now = Date.now(), refresh = now - thumbTick > 1000;
   if (key === lastCandKey && !refresh) return;
   lastCandKey = key;
   if (refresh) thumbTick = now;
   const box = $("cands");
-  if (!tracks.length) { box.innerHTML = '<div class="empty">No targets in view.</div>'; }
+  if (!tracks.length) box.innerHTML = '<div class="empty">No targets in view.</div>';
   else {
     box.innerHTML = "";
     for (const k of tracks) {
       const d = document.createElement("div");
       d.className = "cand" + (k.lock ? " lock" : "") + (k.stopped ? " stopped" : "");
       d.innerHTML = `<img src="/thumb/${k.id}.jpg?t=${thumbTick}" alt="Target ${k.id}">
-        <div class="t"><b>#${k.id}</b><span>${k.lock ? "LOCKED" : k.stopped ? "STOPPED" : fmt(k.score, 2)}</span></div>`;
+        <div class="t"><b>#${k.id}</b><span>${k.lock ? "Locked" : k.stopped ? "Stopped" : fmt(k.score, 2)}</span></div>`;
       const b = document.createElement("button");
-      b.textContent = k.lock ? "Stop Tracking" : "Track Target";
-      b.onclick = () => k.lock ? send({ cmd: "stop_track", id: k.id }) : send({ cmd: "select", id: k.id });
+      b.textContent = k.lock ? "Stop" : "Track";
+      if (!k.lock) b.className = "primary";
+      b.onclick = () => k.lock ? cmd({ cmd: "stop_track", id: k.id }, `Stop tracking #${k.id}`)
+                               : cmd({ cmd: "select", id: k.id }, `Track #${k.id}`, (s2) => s2 && s2.lock === k.id);
       d.appendChild(b);
       box.appendChild(d);
     }
   }
   const stopped = s.stopped || [];
-  $("stopped-note").textContent = stopped.length ? `Excluded: ${stopped.map((i) => "#" + i).join(" ")}` : "";
+  $("stopped-note").textContent = stopped.length ? `Excluded ${stopped.map((i) => "#" + i).join(" ")}` : "";
   $("clear-stops").disabled = !stopped.length;
 }
 
-// ---- capture prompt: one card at a time, newest last
+/* ---------- capture prompt (asked while tracking) ---------- */
 function onCapture(c, live) {
   if (answered.has(c.n)) return;
-  if (live) log(`Target captured: #${c.track} ${CLS_EN[c.cls] || c.cls} (conf ${fmt(c.score, 2)})`, "cap");
+  if (live) addRow("state", "TARGET", `Locked #${c.track} ${CLS_EN[c.cls] || c.cls} (conf ${fmt(c.score, 2)})`);
   if (!capQueue.find((q) => q.n === c.n)) capQueue.push(c);
   showCapture();
 }
@@ -436,71 +574,93 @@ function showCapture() {
   const c = capQueue[0];
   $("cap-crop").src = c.crop; $("cap-full").src = c.img;
   $("cap-q").textContent = `Tracking #${c.track} ${CLS_EN[c.cls] || c.cls} now. Keep tracking?`;
-  $("cap-more").textContent = capQueue.length > 1 ? `${capQueue.length - 1} more pending` : "Continues tracking if ignored.";
+  $("cap-more").textContent = capQueue.length > 1 ? `${capQueue.length - 1} more` : "keeps tracking if ignored";
   box.classList.add("show");
 }
 function answer(stop) {
   const c = capQueue.shift();
   if (!c) return;
   answered.add(c.n);
-  send({ cmd: stop ? "stop_track" : "keep", id: c.track });
+  cmd({ cmd: stop ? "stop_track" : "keep", id: c.track }, stop ? `Stop tracking #${c.track}` : `Keep tracking #${c.track}`);
   showCapture();
 }
 $("cap-keep").onclick = () => answer(false);
 $("cap-stop").onclick = () => answer(true);
 
 function onSys(m) {
-  $("d-temp").textContent = m.temp_c == null ? "-" : fmt(m.temp_c, 1, " C");
+  $("d-temp").textContent = m.temp_c == null ? "–" : fmt(m.temp_c, 1, " °C");
   $("d-temp").className = m.temp_c > 80 ? "badt" : "";
-  if (m.throttled == null) { $("d-thr").textContent = "-"; return; }
-  const v = parseInt(m.throttled, 16);
-  const now = v & 0xF, past = (v >> 16) & 0xF;
-  $("d-thr").textContent = now & 1 ? "UNDERVOLTAGE!" : now ? "THROTTLED" : past & 1 ? "Past undervoltage" : past ? "Past throttle" : "OK";
-  $("d-thr").className = now ? "badt" : past ? "" : "good";
+  if (m.throttled == null) { $("d-thr").textContent = "–"; return; }
+  const v = parseInt(m.throttled, 16), now = v & 0xF, past = (v >> 16) & 0xF;
+  $("d-thr").textContent = now & 1 ? "Undervoltage!" : now ? "Throttled" : past & 1 ? "Past undervoltage" : past ? "Past throttle" : "OK";
+  $("d-thr").className = now ? "badt" : past ? "warnt" : "good";
 }
-
 function onCheck(m) {
   const set = (id, ok, text) => { $(id).textContent = text; $(id).className = ok === true ? "good" : ok === false ? "badt" : "mutedt"; };
   set("k-camera", m.camera, m.camera ? "OK" : "No frames");
   set("k-detector", m.detector, m.detector ? "OK" : "No output");
-  set("k-link", m.link === "ok" ? true : m.link === "off" ? null : false, m.link === "ok" ? "OK" : m.link === "off" ? "Disabled (no --uart)" : "No reply");
-  const sv = (v) => v === "ok" ? [true, "OK"] : v === "unknown" ? [null, "Unknown"] : [false, "No reply (check wire/ID)"];
+  set("k-link", m.link === "ok" ? true : m.link === "off" ? null : false, m.link === "ok" ? "OK" : m.link === "off" ? "Disabled" : "No reply");
+  const sv = (v) => v === "ok" ? [true, "OK"] : v === "unknown" ? [null, "Unknown"] : [false, "No reply"];
   set("k-pan", ...sv(m.pan)); set("k-tilt", ...sv(m.tilt));
-  log(`Check: Camera ${m.camera ? "OK" : "FAIL"}, Detector ${m.detector ? "OK" : "FAIL"}, STM32 ${m.link}, Pan ${m.pan}, Tilt ${m.tilt}`, m.camera && m.detector && m.link !== "silent" ? "" : "warn");
+  addRow(m.camera && m.detector && m.link !== "silent" ? "done" : "warn", "CHECK",
+         `Camera ${m.camera ? "OK" : "FAIL"} · Detector ${m.detector ? "OK" : "FAIL"} · STM32 ${m.link} · Pan ${m.pan} · Tilt ${m.tilt}`);
 }
 
-// ---- controls
-$("estop").onclick = () => {
-  if (st && st.op.estop) { if (confirm("Clear E-STOP? Mode returns to Manual and servos will ramp torque back slowly.")) send({ cmd: "estop_clear" }); }
-  else send({ cmd: "estop" });
-};
-$("laser").onclick = () => send({ cmd: "laser", value: st && st.op.laser ? "off" : "on" });
-document.querySelectorAll("#cls button").forEach((b) => b.onclick = () => send({ cmd: "class", name: b.dataset.c }));
-document.querySelectorAll("#mode button").forEach((b) => b.onclick = () => send({ cmd: "mode", value: b.dataset.m }));
-document.querySelectorAll("#lockon button").forEach((b) => b.onclick = () => send({ cmd: "lockon", value: b.dataset.v }));
-$("thr-acq").onchange = () => send({ cmd: "thr", acquire: +$("thr-acq").value });
-$("tk-pan").onchange = () => send({ cmd: "tune", k_pan: +$("tk-pan").value });
-$("tk-tilt").onchange = () => send({ cmd: "tune", k_tilt: +$("tk-tilt").value });
-$("tk-d").onchange = () => send({ cmd: "tune", d: +$("tk-d").value });
-$("tk-lead").onchange = () => send({ cmd: "tune", lead_ms: +$("tk-lead").value });
-$("tk-dbp").onchange = () => send({ cmd: "tune", db_pan: +$("tk-dbp").value });
-$("tk-dbt").onchange = () => send({ cmd: "tune", db_tilt: +$("tk-dbt").value });
-$("tk-hold").onchange = () => send({ cmd: "tune", hold: +$("tk-hold").value });
-$("tk-team").onclick = () => send({ cmd: "tune", preset: "team" });
-document.querySelectorAll("#cammode button").forEach((b) => b.onclick = () => send({ cmd: "cam", mode: b.dataset.v }));
-$("cam-exp").onchange = () => send({ cmd: "cam", mode: "manual", exp_us: +$("cam-exp").value });
-$("cam-gain").onchange = () => send({ cmd: "cam", mode: "manual", gain: +$("cam-gain").value });
-$("thr-trk").onchange = () => send({ cmd: "thr", track: +$("thr-trk").value });
-$("set-home").onclick = () => {
-  if (confirm("Store the CURRENT pose as home (front)? The gimbal must already face front. Both servos will report 2048 here from now on.")) send({ cmd: "set_home" });
-};
-$("home").onclick = () => send({ cmd: "home" });
-$("clear-stops").onclick = () => send({ cmd: "clear_stops" });
-$("selftest").onclick = () => { ["k-camera", "k-detector", "k-link", "k-pan", "k-tilt"].forEach((i) => { $(i).textContent = "Checking..."; $(i).className = "mutedt"; }); send({ cmd: "selftest" }); };
-$("quit").onclick = () => { if (confirm("Stop the tracker program? Servos will hold position.")) send({ cmd: "quit" }); };
+/* ---------- safety: E-STOP instant, Reset = hold 1 s ---------- */
+$("estop").onclick = () => { if (!(st && st.op.estop)) cmd({ cmd: "estop" }, "E-STOP", (s) => s && s.op.estop && s.link && s.link.guard === "ESTOP"); };
+(function holdReset() {
+  const b = $("reset"), fill = $("reset-fill"), HOLD = 1000;
+  let t0 = 0, raf = 0;
+  const stop = () => { cancelAnimationFrame(raf); raf = 0; fill.style.width = "0"; $("reset-t").textContent = "Reset"; };
+  const tick = () => {
+    const k = Math.min(1, (performance.now() - t0) / HOLD);
+    fill.style.width = `${k * 100}%`;
+    if (k >= 1) { stop(); cmd({ cmd: "estop_clear" }, "Reset E-STOP", (s) => s && !s.op.estop && s.link && s.link.guard !== "ESTOP"); return; }
+    raf = requestAnimationFrame(tick);
+  };
+  b.addEventListener("pointerdown", (e) => { if (b.disabled) return; e.preventDefault(); b.setPointerCapture(e.pointerId); t0 = performance.now(); $("reset-t").textContent = "Hold…"; raf = requestAnimationFrame(tick); });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((n) => b.addEventListener(n, stop));
+})();
 
+/* ---------- controls ---------- */
+$("laser").onclick = () => { const on = !(st && st.op.laser); cmd({ cmd: "laser", value: on ? "on" : "off" }, on ? "Laser on" : "Laser off", (s) => s && !!(s.link && s.link.laser) === on); };
+document.querySelectorAll("#cls button").forEach((b) => b.onclick = () => cmd({ cmd: "class", name: b.dataset.c }, `Detect ${b.textContent}`, (s) => s && s.cls === b.dataset.c));
+document.querySelectorAll("#mode button").forEach((b) => b.onclick = () => cmd({ cmd: "mode", value: b.dataset.m }, `Mode ${b.textContent}`, (s) => s && (s.op.mode === "AUTO") === (b.dataset.m === "auto")));
+document.querySelectorAll("#lockon button").forEach((b) => b.onclick = () => cmd({ cmd: "lockon", value: b.dataset.v }, `Lock-On ${b.textContent}`));
+document.querySelectorAll("#cammode button").forEach((b) => b.onclick = () => cmd({ cmd: "cam", mode: b.dataset.v }, `Camera ${b.textContent}`));
+/* sliders: value text follows the thumb while dragging, the command goes on release */
+const dragging = new Set();
+function slider(id, label, unit, make) {
+  const el = $(id);
+  el.addEventListener("input", () => { dragging.add(id); $(id + "-v").textContent = el.value; });
+  el.addEventListener("change", () => { dragging.delete(id); cmd(make(+el.value), `${label} ${el.value}${unit}`); });
+}
+slider("thr-acq", "Acquire confidence", "", (v) => ({ cmd: "thr", acquire: v }));
+slider("thr-trk", "Track confidence", "", (v) => ({ cmd: "thr", track: v }));
+slider("tk-pan", "Pan speed K", " /s", (v) => ({ cmd: "tune", k_pan: v }));
+slider("tk-tilt", "Tilt speed K", " /s", (v) => ({ cmd: "tune", k_tilt: v }));
+slider("tk-d", "Damping D", "", (v) => ({ cmd: "tune", d: v }));
+slider("tk-lead", "Lead", " ms", (v) => ({ cmd: "tune", lead_ms: v }));
+slider("tk-dbp", "Deadband pan", "°", (v) => ({ cmd: "tune", db_pan: v }));
+slider("tk-dbt", "Deadband tilt", "°", (v) => ({ cmd: "tune", db_tilt: v }));
+slider("tk-hold", "Hold zone", " %", (v) => ({ cmd: "tune", hold: v }));
+slider("cam-exp", "Exposure", " µs", (v) => ({ cmd: "cam", mode: "manual", exp_us: v }));
+slider("cam-gain", "Gain", "", (v) => ({ cmd: "cam", mode: "manual", gain: v }));
+$("tk-team").onclick = () => cmd({ cmd: "tune", preset: "team" }, "Team preset");
+$("set-home").onclick = () => { if (confirm("Store the CURRENT pose as front? The gimbal must already face front.")) cmd({ cmd: "set_home" }, "Set front pose", (s) => s && s.link && (s.link.flags & 0x80)); };
+$("home").onclick = () => cmd({ cmd: "home" }, "Return home", (s) => s && s.op.activity !== "HOME");
+$("clear-stops").onclick = () => cmd({ cmd: "clear_stops" }, "Clear excluded list");
+$("selftest").onclick = () => { ["k-camera", "k-detector", "k-link", "k-pan", "k-tilt"].forEach((i) => { $(i).textContent = "Checking…"; $(i).className = "mutedt"; }); cmd({ cmd: "selftest" }, "Connection check"); };
+$("quit").onclick = () => { if (confirm("Stop the tracker program? Servos hold position.")) cmd({ cmd: "quit" }, "Stop tracker"); };
+
+/* ---------- jog (dead-man: repeats while held) ---------- */
 function jogSend() { send({ cmd: "jog", pan: jogVec[0], tilt: jogVec[1] }); }
-function jogStart(v) { jogVec = v; jogSend(); clearInterval(jogTimer); jogTimer = setInterval(jogSend, 100); }
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+const ARROW = { "0,1": "▲", "0,-1": "▼", "-1,0": "◀", "1,0": "▶" };
+function jogStart(v) {
+  if (!jogTimer) addRow("run", "JOG", `Jog ${ARROW[v.join(",")] || v.join(",")}`);
+  jogVec = v; jogSend(); clearInterval(jogTimer); jogTimer = setInterval(jogSend, 100);
+}
 function jogStop() { if (!jogTimer) return; clearInterval(jogTimer); jogTimer = null; jogVec = [0, 0]; jogSend(); }
 document.querySelectorAll("#pad button[data-j]").forEach((b) => {
   const v = b.dataset.j.split(",").map(Number);
@@ -526,13 +686,13 @@ window.addEventListener("keyup", (e) => {
 });
 window.addEventListener("blur", jogStop);
 
-// click on the live view: select the nearest track under the pointer
+/* ---------- click on the live view: lock the target under the pointer ---------- */
 $("live").addEventListener("click", (e) => {
   if (!st || !st.tracks) return;
   const img = e.currentTarget, r = img.getBoundingClientRect();
   const nw = img.naturalWidth || st.img.w, nh = img.naturalHeight || st.img.h;
   const px = (e.clientX - r.left) / r.width * nw, py = (e.clientY - r.top) / r.height * nh;
-  if (px > st.img.w || py > st.img.h) return;            // "stack" view: right-hand panels
+  if (px > st.img.w || py > st.img.h) return;
   const sc = st.img.scale, x = px / sc, y = py / sc;
   let best = null, bd = 1e9;
   for (const k of st.tracks) {
@@ -540,10 +700,11 @@ $("live").addEventListener("click", (e) => {
     const d = Math.hypot(x - k.u, y - k.v);
     if (inside && d < bd) { best = k; bd = d; }
   }
-  if (best) send({ cmd: "select", id: best.id });
+  if (best) cmd({ cmd: "select", id: best.id }, `Track #${best.id} (clicked)`, (s2) => s2 && s2.lock === best.id);
 });
 $("live").onerror = () => setTimeout(() => { $("live").src = "/stream.mjpg?r=" + Date.now(); }, 2000);
 
+paintConn();
 connect();
 </script>
 </body>

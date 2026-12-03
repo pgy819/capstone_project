@@ -136,11 +136,14 @@ const char* guard_name(uint8_t g) {
 }
 double goal_deg(uint16_t g, uint16_t home) { return (int(g) - int(home)) * 360.0 / 4096.0; }
 
-std::string event_json(const char* level, const std::string& text) {
+// rid >= 0: reply to the web command that carried this request id (command feedback on the page)
+std::string event_json(const char* level, const std::string& text, long rid = -1) {
   char t[32];
   std::snprintf(t, sizeof t, "%.3f", now_ns() * 1e-9);
-  return std::string("{\"type\":\"event\",\"t\":") + t + ",\"level\":\"" + level + "\",\"text\":\"" +
-         web::json_escape(text) + "\"}";
+  std::string j = std::string("{\"type\":\"event\",\"t\":") + t + ",\"level\":\"" + level + "\",\"text\":\"" +
+                  web::json_escape(text) + "\"";
+  if (rid >= 0) j += ",\"rid\":" + std::to_string(rid);
+  return j + "}";
 }
 
 // Self-check for the web page (connection check): camera, detector, STM32 link, servo answers.
@@ -369,7 +372,9 @@ int main(int argc, char** argv) {
         }
       } else if (k == "selftest") { check.t_start = tc; say = "Connection check started (3 s)"; }
       else if (k == "quit") { say = "Stop requested from web UI"; g_stop = true; }
-      if (!say.empty()) preview.push_event(event_json("info", say));
+      const long rid = long(web::json_num(cmd, "rid").value_or(-1));
+      if (!say.empty()) preview.push_event(event_json("info", say, rid));
+      else if (rid >= 0) preview.push_event(event_json("ack", k, rid));   // silent commands (jog) still answer
     }
     if (check.t_start && check.frames0 == 0) { check.frames0 = n + 1; check.batches0 = per.stats().det_batches; }
 
