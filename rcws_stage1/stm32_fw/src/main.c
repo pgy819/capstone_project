@@ -466,46 +466,78 @@ static void Estop_Task(void)
 }
 
 #if RCWS_BUS_HAS_RX
-/* Boot-time bus diagnosis (only when the self-check failed): send one PING to ID 2 and ID 1 and
-   print every byte that came back on USART1 RX within 5 ms.
-     0 bytes            -> nothing reaches PA10: wire / URT-1 header pin / URT-1 power pin / GND
-     6 bytes = request  -> PA10 hears the bus (adapter echo) but no servo answers: ID / servo power
-     request + FF FF id 02 00 .. -> the servo answers: report it, the reply parser is suspect
-     other bytes        -> level (URT-1 switch 3V3) / ground / baud problem */
+/* Boot-time bus diagnosis (only when the self-check failed). No interrupts: the CPU polls the
+   USART1 registers while it sends one PING to ID 2 and ID 1, so nothing is lost at 1 Mbps, and it
+   records the line errors. Printed: every byte seen on PA10 within 5 ms + error flags.
+     0 bytes, no errors     -> nothing reaches PA10: wire / URT-1 RXD pin / URT-1 power / GND
+     6 bytes = request only -> PA10 hears the bus (echo) but no servo answers: ID / servo power
+     request + FF FF id 02 00 .. -> the servo answers: the interrupt receive path is the problem
+     FE / NE errors, odd bytes -> level (URT-1 switch 3V3) / ground / noise */
 static void Bus_Diagnose(void)
 {
     static const uint8_t ids[2] = { STS_PAN_ID, STS_TILT_ID };
     static const char hex[] = "0123456789ABCDEF";
+    USART_TypeDef *u = USART1;
+    (void)HAL_UART_AbortReceive(&huart1);
+    __HAL_UART_DISABLE_IT(&huart1, UART_IT_RXNE);
+    __HAL_UART_DISABLE_IT(&huart1, UART_IT_ERR);
+    __HAL_UART_DISABLE_IT(&huart1, UART_IT_PE);
     for (uint32_t k = 0u; k < 2u; k++) {
         const uint8_t id = ids[k];
         uint8_t req[6] = { 0xFFu, 0xFFu, id, 0x02u, 0x01u, 0u };
         req[5] = (uint8_t)~(uint8_t)(id + 0x02u + 0x01u);
-        static uint8_t raw[24];
-        memset(raw, 0, sizeof(raw));
+        uint8_t raw[24];
         uint16_t got = 0u;
-        (void)HAL_UART_AbortReceive(&huart1);
-        if (HAL_UART_Receive_IT(&huart1, raw, (uint16_t)sizeof(raw)) == HAL_OK) {
-            HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_SET);
-            (void)HAL_UART_Transmit(&huart1, req, (uint16_t)sizeof(req), 5u);
-            HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_RESET);
-            HAL_Delay(5);
-            got = (uint16_t)(sizeof(raw) - huart1.RxXferCount);
-            (void)HAL_UART_AbortReceive(&huart1);
+        uint32_t sr_or = 0u;
+        (void)u->SR; (void)u->DR;                       /* clear stale RXNE / error flags */
+        HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_SET);
+        uint32_t i = 0u;
+        while (i < sizeof(req)) {                       /* send, catching the echo meanwhile */
+            const uint32_t sr = u->SR;
+            if (sr & (USART_SR_RXNE | USART_SR_ORE | USART_SR_FE | USART_SR_NE)) {
+                sr_or |= sr;
+                const uint8_t d = (uint8_t)u->DR;
+                if ((sr & USART_SR_RXNE) && got < sizeof(raw)) { raw[got++] = d; }
+            }
+            if (sr & USART_SR_TXE) { u->DR = req[i++]; }
+        }
+        while (!(u->SR & USART_SR_TC)) {
+            const uint32_t sr = u->SR;
+            if (sr & (USART_SR_RXNE | USART_SR_ORE | USART_SR_FE | USART_SR_NE)) {
+                sr_or |= sr;
+                const uint8_t d = (uint8_t)u->DR;
+                if ((sr & USART_SR_RXNE) && got < sizeof(raw)) { raw[got++] = d; }
+            }
+        }
+        HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_RESET);
+        const uint32_t t0 = HAL_GetTick();
+        while ((HAL_GetTick() - t0) < 6u) {             /* reply window (return delay + 6 B) */
+            const uint32_t sr = u->SR;
+            if (sr & (USART_SR_RXNE | USART_SR_ORE | USART_SR_FE | USART_SR_NE)) {
+                sr_or |= sr;
+                const uint8_t d = (uint8_t)u->DR;
+                if ((sr & USART_SR_RXNE) && got < sizeof(raw)) { raw[got++] = d; }
+            }
         }
         char m[128];
         size_t n = put_str(m, 0u, "bus diag: PING ID");
         m[n++] = (char)('0' + id);
         n = put_str(m, n, " -> ");
         n = put_u16(m, n, got);
-        n = put_str(m, n, " bytes:");
-        for (uint16_t i = 0u; i < got && n < 118u; i++) {
+        n = put_str(m, n, " B");
+        if (sr_or & USART_SR_FE)  { n = put_str(m, n, " FE"); }
+        if (sr_or & USART_SR_NE)  { n = put_str(m, n, " NE"); }
+        if (sr_or & USART_SR_ORE) { n = put_str(m, n, " ORE"); }
+        n = put_str(m, n, ":");
+        for (uint16_t j = 0u; j < got && n < 118u; j++) {
             m[n++] = ' ';
-            m[n++] = hex[raw[i] >> 4];
-            m[n++] = hex[raw[i] & 0x0Fu];
+            m[n++] = hex[raw[j] >> 4];
+            m[n++] = hex[raw[j] & 0x0Fu];
         }
         n = put_str(m, n, "\r\n");
         (void)HAL_UART_Transmit(&huart2, (const uint8_t *)m, (uint16_t)n, 50u);
     }
+    (void)u->SR; (void)u->DR;
 }
 #endif
 
