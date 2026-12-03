@@ -1,7 +1,7 @@
 # PINMAP — 전체 배선·핀 단일 소스 (Stage 1 + Stage 2)
 
 - 기준: `rcws_stage1/stm32_fw/src/main.c`, `feetech_sts.h`, `tools/pi/deploy.sh`, 팀 코드 `hyunjinscode`, Stage 2 레퍼런스 스크립트(2026-11-29)
-- **2026-12-03부터 팀원 배선과 분리한 "우리 배선 v1"(§0)이 기준이다.** 팀원 배선과 다른 점은 레이저 D2 → D7, AVDD 미사용 두 가지뿐이다.
+- **2026-12-03부터 팀원 배선과 분리한 "우리 배선 v1"(§0)이 기준이다.** 팀원 배선과 다른 점은 레이저 D2 → D7, D2 = 서보 응답선, 서보 보드 power를 AVDD 대신 3V3 세 가지다. 서보 보드는 **FE-URT-2**(USB Type-C, CH343, URT-1과 헤더 동일).
 - 새 핀을 쓰기 전에 이 표에 먼저 적는다. 코드 상수: STM32 `stm32_fw/include/stage2_pins.h`
 - **Stage 2는 STM32 단독(env `rcws5`, `stm32_fw/STAGE2_FW.md`)으로 돌린다. RPi 벤치는 쓰지 않는다** → §1·§3은 팀원 레퍼런스 스크립트 검토 기록, §2의 Stage 2 RPi 핀은 예비
 
@@ -11,21 +11,22 @@
 
 ### 0.1 STM32 NUCLEO-F401RE
 
-| 핀 | Arduino 이름 | 연결 | 신호 |
-|---|---|---|---|
-| PA9 | **D8** | FE-URT-1 UART 헤더 (서보 명령) | USART1 TX, 1 Mbps |
-| PA10 | **D2** | FE-URT-1 UART 헤더 (서보 응답) | USART1 RX — **반드시 연결** (Stage 2 상태 읽기, 서보 자가진단) |
-| PA8 | **D7** | **HW-493 레이저 S** | GPIO 출력, High = 켜짐 (`laser.h`) |
-| PC6 | Morpho CN10 | Pi 물리 핀 10 (GPIO15 RXD) | USART6 TX, 115200 |
-| PC7 | **D9** (= Morpho CN10) | Pi 물리 핀 8 (GPIO14 TXD) | USART6 RX |
+| 핀 | 위치 | 연결 | 신호 | 선 색 |
+|---|---|---|---|---|
+| PA9 | **D8** = CN10 21 | URT-2 **TXD** (같은 이름끼리) | USART1 TX, 1 Mbps | 파랑 |
+| PA10 | **D2** = CN10 33 | URT-2 **RXD** | USART1 RX — **반드시 연결** (Stage 2 상태 읽기, 서보 자가진단) | 초록 |
+| 3V3 | **CN6 4** | URT-2 **power** (헤더 쪽 3.3 V 기준 전원 — 없으면 응답이 STM32로 안 옴) | 전원 | 빨강 |
+| PA8 | **D7** = CN10 23 | **HW-493 레이저 S** | GPIO 출력, High = 켜짐 (`laser.h`) | 흰색 |
+| PC6 | CN10 4 | Pi 물리 핀 10 (GPIO15 RXD) | USART6 TX, 115200 | 노랑 |
+| PC7 | **D9** = CN10 19 | Pi 물리 핀 8 (GPIO14 TXD) | USART6 RX | 주황 |
 | PB8 | D15 | BNO085 SCL | I2C1 |
 | PB9 | D14 | BNO085 SDA | I2C1 |
 | PB4 | D5 | BNO085 INT | EXTI4, 하강 에지 |
 | PB5 | D4 | BNO085 RST | 출력, Low = 리셋 |
-| 3V3 | CN6 | BNO085 VIN | **5 V 금지** |
+| 3V3 | **CN7 16** | BNO085 VIN | **5 V 금지** | 빨강 |
 | GND | CN6 / CN5 / Morpho 아무 GND | Pi GND, URT-1 GND, BNO085 GND, 레이저 `-` | 모두 공통 |
 | (없음) | D0 / D1 | **쓰지 않음** | PA3/PA2 = USART2 = ST-LINK 콘솔. 헤더에는 기본적으로 연결 안 됨(SB62/63 열림) |
-| (없음) | AVDD | **쓰지 않음** | 아날로그 기준 전원. 3.3 V가 필요하면 CN6 3V3 |
+| (없음) | AVDD | **쓰지 않음** | 아날로그 기준 전원. 3.3 V는 CN6 4 / CN7 16의 3V3 |
 | PC13 | — (B1 버튼) | 보드 내장 | 비상정지 / 부팅 시 누르면 서보 ID 1 → 2 |
 
 ### 0.2 Raspberry Pi 5
@@ -42,12 +43,12 @@
 
 | 항목 | 연결 |
 |---|---|
-| UART 헤더 | STM32 D8, D2, GND. D8·D2 두 선이 URT-1의 두 신호 핀에 하나씩 (서보 응답이 안 오면 두 선을 서로 바꿈) |
+| UART 헤더 | TXD ← D8, RXD → D2, power ← 3V3, GND, DTR 미사용 (실기 확인 2026-12-03) |
 | 신호 레벨 스위치 | 3V3 |
 | SCS(TTL) 포트 A | ID3 → ID4 → ID5 (하단부 다리 90°·210°·330°) |
 | SCS(TTL) 포트 B | ID2 Pan → ID1 Tilt |
 | 전원 단자 | SH-7550A 7.5 V / 5 A (STS3215 7.4 V급) |
-| USB | 서보 ID 설정 때만 노트북(FD 프로그램). 이때는 STM32 D8선을 뺌 |
+| USB | 서보 ID 설정 때만 노트북(`rcws_stage1/tools/sts_tool.py`). 이때는 STM32 D8선과 power(3V3)선을 뺌 |
 
 ### 0.4 팀원 배선과 다른 점
 
@@ -55,7 +56,7 @@
 |---|---|---|---|
 | 레이저 | D2 (PA10) | **D7 (PA8)** | D2는 서보 응답선. 레이저가 차지하면 Stage 2와 서보 자가진단이 안 됨 |
 | D2 | 레이저 | **URT-1 응답선** | 같은 이유 |
-| AVDD | 꽂혀 있음 | **안 씀** | 전원이 필요하면 CN6 3V3 |
+| URT power | AVDD | **3V3 (CN6 4)** | 같은 3.3 V. 외부 전원은 3V3 핀이 정석 |
 
 ## 1. 팀원 레퍼런스 스크립트가 쓰는 배선 (검토 기록, 벤치는 미사용)
 

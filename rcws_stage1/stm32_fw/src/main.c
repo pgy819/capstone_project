@@ -180,6 +180,14 @@ int main(void)
     HAL_Delay(100);   /* servo power-up */
     const HAL_StatusTypeDef mode_st = STS_InitPositionMode();
     (void)mode_st;
+    /* Each unicast WRITE above makes the servo send a 6-byte status reply that nobody reads: USART1
+       latches RXNE + ORE with a stale 0xFF in DR. HAL_UART_AbortReceive / HAL_UART_Receive_IT do not
+       clear them, so the next interrupt receive (STS_BootPing, STS_ReadBlocking in Stage2_Init, sysid)
+       took that one stale byte, saw ORE and stopped: "1 byte FF", NO ANSWER (field 2026-12-03).
+       Let the replies finish, then clear SR/DR once (read SR, then DR) for every build. */
+    HAL_Delay(2);
+    (void)USART1->SR;
+    (void)USART1->DR;
 
 #ifdef RCWS_SYSID
     /* System-identification test mode: no vision link, PC drives the excitation over the VCP. */
