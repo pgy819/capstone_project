@@ -247,6 +247,7 @@ int main(void)
             g_tilt_goal_u16 = t0;
             if ((float)p0 < PAN_MIN || (float)p0 > PAN_MAX || (float)t0 < TILT_MIN || (float)t0 > TILT_MAX) {
                 g_estop_sw = 1u;
+                g_pos_unknown = 1u;     /* Clear would clamp the goal into the window = a big move */
                 static const char w[] = "servo outside its travel window: torque off. Teach the front pose (web: E-STOP -> Set home)\r\n";
                 (void)HAL_UART_Transmit(&huart2, (const uint8_t *)w, (uint16_t)(sizeof(w) - 1u), 50u);
             }
