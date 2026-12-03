@@ -12,6 +12,10 @@ two masters on one bus garble each other. Servo power on.
   python sts_tool.py scan  --port COM5         IDs 0..253 that answer (+ position, V, degC)
   python sts_tool.py setid --port COM5 1 2     ID 1 -> 2 (connect ONLY that servo)
   python sts_tool.py read  --port COM5 2       position / voltage / temperature of ID 2
+  python sts_tool.py info  --port COM5 1       mode, angle limits, offset, torque, position of ID 1
+  python sts_tool.py torque --port COM5 1 off  torque off (limp: turn it by hand) / on
+  python sts_tool.py center --port COM5 1      present position becomes 2048 (= the front), kept
+                                               after power-off. Torque goes off first.
 
 Linux / Pi: --port /dev/ttyUSB0 (or /dev/ttyACM0). Needs pyserial: pip install pyserial
 Project IDs: Tilt 1, Pan 2, Stage 2 legs 3, 4, 5.
@@ -24,6 +28,8 @@ BAUD = 1_000_000
 INST_PING, INST_READ, INST_WRITE = 0x01, 0x02, 0x03
 ADDR_ID, ADDR_LOCK = 5, 55            # EEPROM: ID; 55 = write lock (0 unlocked, 1 locked)
 ADDR_POS, ADDR_VOLT, ADDR_TEMP = 56, 62, 63
+ADDR_MIN_ANG, ADDR_MAX_ANG, ADDR_OFFSET, ADDR_MODE, ADDR_TORQUE = 9, 11, 31, 33, 40
+MODES = {0: "position (servo)", 1: "constant speed (WHEEL: spins on a speed command)", 2: "PWM", 3: "step"}
 
 
 def checksum(body):
@@ -120,6 +126,55 @@ def cmd_read(a):
     print(fmt(a.id, status(bus, a.id)))
 
 
+def u16(b):
+    return None if b is None else (b[0] | b[1] << 8)
+
+
+def s15(v):
+    """Feetech sign-magnitude: bit 11 (offset) is the sign."""
+    return None if v is None else (-(v & 0x7FF) if v & 0x800 else v & 0x7FF)
+
+
+def cmd_info(a):
+    bus = Bus(a.port)
+    if not bus.ping(a.id):
+        sys.exit(f"ID {a.id} does not answer")
+    mode = bus.read(a.id, ADDR_MODE, 1)
+    lo, hi = u16(bus.read(a.id, ADDR_MIN_ANG, 2)), u16(bus.read(a.id, ADDR_MAX_ANG, 2))
+    off = s15(u16(bus.read(a.id, ADDR_OFFSET, 2)))
+    tq = bus.read(a.id, ADDR_TORQUE, 1)
+    m = mode[0] if mode else None
+    print(fmt(a.id, status(bus, a.id)))
+    print(f"  mode      {m}  = {MODES.get(m, '?')}")
+    print(f"  angle lim {lo} .. {hi}   (0 .. 0 = wheel mode, 0 .. 4095 = full turn)")
+    print(f"  offset    {off}   (set by 'center' / web Set home)")
+    print(f"  torque    {tq[0] if tq else '?'}   (0 limp, 1 holding)")
+    if m == 1 or (lo == 0 and hi == 0):
+        print("  WARNING: wheel mode -> a position command makes it spin. Firmware sets mode 0 at boot only if")
+        print("           the servo is powered BEFORE the STM32 starts.")
+
+
+def cmd_torque(a):
+    bus = Bus(a.port)
+    if not bus.ping(a.id):
+        sys.exit(f"ID {a.id} does not answer")
+    bus.write(a.id, ADDR_TORQUE, [1 if a.state == "on" else 0])
+    print(f"ID {a.id} torque {a.state}")
+
+
+def cmd_center(a):
+    bus = Bus(a.port)
+    if not bus.ping(a.id):
+        sys.exit(f"ID {a.id} does not answer")
+    before = status(bus, a.id)[0]
+    bus.write(a.id, ADDR_TORQUE, [0]); time.sleep(0.02)
+    bus.write(a.id, ADDR_TORQUE, [128]); time.sleep(0.1)     # Feetech mid-position calibration
+    after = status(bus, a.id)[0]
+    print(f"ID {a.id}: position {before} -> {after} (expect ~2048), torque off")
+    if after is None or abs(after - 2048) > 8:
+        sys.exit("not confirmed: run info")
+
+
 def cmd_setid(a):
     if not (0 <= a.new <= 253) or a.old == a.new:
         sys.exit("new ID must be 0..253 and differ from the old one")
@@ -145,6 +200,12 @@ def main():
     s = sub.add_parser("scan"); s.add_argument("--port", required=True); s.set_defaults(fn=cmd_scan)
     r = sub.add_parser("read"); r.add_argument("--port", required=True); r.add_argument("id", type=int)
     r.set_defaults(fn=cmd_read)
+    i = sub.add_parser("info"); i.add_argument("--port", required=True); i.add_argument("id", type=int)
+    i.set_defaults(fn=cmd_info)
+    t = sub.add_parser("torque"); t.add_argument("--port", required=True); t.add_argument("id", type=int)
+    t.add_argument("state", choices=["on", "off"]); t.set_defaults(fn=cmd_torque)
+    c = sub.add_parser("center"); c.add_argument("--port", required=True); c.add_argument("id", type=int)
+    c.set_defaults(fn=cmd_center)
     w = sub.add_parser("setid"); w.add_argument("--port", required=True)
     w.add_argument("old", type=int); w.add_argument("new", type=int); w.set_defaults(fn=cmd_setid)
     a = ap.parse_args()
