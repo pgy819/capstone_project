@@ -158,6 +158,7 @@ static size_t put_str(char *b, size_t n, const char *s) __attribute__((unused));
 static size_t put_u16(char *b, size_t n, uint16_t v) __attribute__((unused));
 #if RCWS_BUS_HAS_RX
 static void Bus_Diagnose(void);
+static uint8_t Bus_BootPingPolled(uint16_t *pan, uint16_t *tilt);
 #endif
 #endif
 void Error_Handler(void);
@@ -204,7 +205,7 @@ int main(void)
     /* Self-check: does each ID answer? (reported in every uplink STATUS, shown on the web page) */
     {
         uint16_t p0 = 0u, t0 = 0u;
-        const uint8_t ok = STS_BootPing(&p0, &t0);
+        const uint8_t ok = Bus_BootPingPolled(&p0, &t0);   /* polled: see Bus_XferPolled */
         g_ping_flags = (uint8_t)(LINK_S_PING_DONE | ((ok & 1u) ? LINK_S_PAN_PING_OK : 0u) |
                                  ((ok & 2u) ? LINK_S_TILT_PING_OK : 0u));
         char m[128];
@@ -466,59 +467,93 @@ static void Estop_Task(void)
 }
 
 #if RCWS_BUS_HAS_RX
-/* Boot-time bus diagnosis (only when the self-check failed). No interrupts: the CPU polls the
-   USART1 registers while it sends one PING to ID 2 and ID 1, so nothing is lost at 1 Mbps, and it
-   records the line errors. Printed: every byte seen on PA10 within 5 ms + error flags.
-     0 bytes, no errors     -> nothing reaches PA10: wire / URT-1 RXD pin / URT-1 power / GND
-     6 bytes = request only -> PA10 hears the bus (echo) but no servo answers: ID / servo power
-     request + FF FF id 02 00 .. -> the servo answers: the interrupt receive path is the problem
-     FE / NE errors, odd bytes -> level (URT-1 switch 3V3) / ground / noise */
-static void Bus_Diagnose(void)
+/* Polled bus transfer (boot only, before TIM2 starts): the CPU watches the USART1 registers while it
+   sends the request and for `wait_ms` after, so nothing is lost at 1 Mbps.
+   Field finding 2026-12-03 (URT-2, IDs 1/2): with the interrupt receive (HAL_UART_Receive_IT, as in
+   STS_BootPing) only the first reply byte arrived and the reception stopped; polling the same line
+   got the full reply "FF FF 02 02 00 FB". The boot self-check therefore uses this path.
+   Returns the number of bytes stored in rx[]; *err_sr = OR of the error flags seen. */
+static uint16_t Bus_XferPolled(const uint8_t *req, uint16_t len, uint8_t *rx, uint16_t max,
+                               uint32_t wait_ms, uint32_t *err_sr)
 {
-    static const uint8_t ids[2] = { STS_PAN_ID, STS_TILT_ID };
-    static const char hex[] = "0123456789ABCDEF";
     USART_TypeDef *u = USART1;
+    uint16_t got = 0u;
+    uint32_t sr_or = 0u;
     (void)HAL_UART_AbortReceive(&huart1);
     __HAL_UART_DISABLE_IT(&huart1, UART_IT_RXNE);
     __HAL_UART_DISABLE_IT(&huart1, UART_IT_ERR);
     __HAL_UART_DISABLE_IT(&huart1, UART_IT_PE);
+    (void)u->SR; (void)u->DR;                           /* clear stale RXNE / error flags */
+    HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_SET);
+    uint16_t i = 0u;
+    uint8_t phase = 0u;                                 /* 0 send, 1 drain TC, 2 reply window */
+    uint32_t t0 = 0u;
+    for (;;) {
+        const uint32_t sr = u->SR;
+        if (sr & (USART_SR_RXNE | USART_SR_ORE | USART_SR_FE | USART_SR_NE)) {
+            sr_or |= sr;
+            const uint8_t d = (uint8_t)u->DR;
+            if ((sr & USART_SR_RXNE) && got < max) { rx[got++] = d; }
+        }
+        if (phase == 0u) {
+            if (i < len) {
+                if (sr & USART_SR_TXE) { u->DR = req[i++]; }
+            } else {
+                phase = 1u;
+            }
+        } else if (phase == 1u) {
+            if (sr & USART_SR_TC) {
+                HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_RESET);
+                t0 = HAL_GetTick();
+                phase = 2u;
+            }
+        } else if ((HAL_GetTick() - t0) > wait_ms) {
+            break;
+        }
+    }
+    (void)u->SR; (void)u->DR;
+    if (err_sr) { *err_sr = sr_or & (USART_SR_ORE | USART_SR_FE | USART_SR_NE); }
+    return got;
+}
+
+/* Present position of ID 2 (Pan) and ID 1 (Tilt): bit0 = Pan answered, bit1 = Tilt answered.
+   Same request / parser as STS_BootPing (feetech_sts.c, unchanged), polled reception. */
+static uint8_t Bus_BootPingPolled(uint16_t *pan, uint16_t *tilt)
+{
+    static const uint8_t ids[2] = { STS_PAN_ID, STS_TILT_ID };
+    uint16_t *out[2] = { pan, tilt };
+    uint8_t ok = 0u;
+    for (uint32_t k = 0u; k < 2u; k++) {
+        uint8_t req[STS_READ_POS_LEN];
+        uint8_t rx[32];
+        (void)STS_BuildReadPos(req, ids[k]);
+        const uint16_t n = Bus_XferPolled(req, (uint16_t)sizeof(req), rx, (uint16_t)sizeof(rx), 3u, NULL);
+        uint16_t pos = 0u;
+        if (STS_ParseReadPosReply(rx, n, ids[k], &pos)) {
+            ok |= (uint8_t)(1u << k);
+            *out[k] = pos;
+        }
+    }
+    return ok;
+}
+
+/* Boot-time bus diagnosis (only when the self-check failed): one PING to ID 2 and ID 1, every byte
+   seen on PA10 within 5 ms + error flags.
+     0 bytes, no errors     -> nothing reaches PA10: wire / URT RXD pin / URT power pin / GND
+     request echo only      -> PA10 hears the bus but no servo answers: ID / servo power
+     FF FF id 02 00 ..      -> the servo answers (PING OK)
+     FE / NE errors, odd bytes -> level (URT switch 3V3) / ground / noise */
+static void Bus_Diagnose(void)
+{
+    static const uint8_t ids[2] = { STS_PAN_ID, STS_TILT_ID };
+    static const char hex[] = "0123456789ABCDEF";
     for (uint32_t k = 0u; k < 2u; k++) {
         const uint8_t id = ids[k];
         uint8_t req[6] = { 0xFFu, 0xFFu, id, 0x02u, 0x01u, 0u };
         req[5] = (uint8_t)~(uint8_t)(id + 0x02u + 0x01u);
         uint8_t raw[24];
-        uint16_t got = 0u;
         uint32_t sr_or = 0u;
-        (void)u->SR; (void)u->DR;                       /* clear stale RXNE / error flags */
-        HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_SET);
-        uint32_t i = 0u;
-        while (i < sizeof(req)) {                       /* send, catching the echo meanwhile */
-            const uint32_t sr = u->SR;
-            if (sr & (USART_SR_RXNE | USART_SR_ORE | USART_SR_FE | USART_SR_NE)) {
-                sr_or |= sr;
-                const uint8_t d = (uint8_t)u->DR;
-                if ((sr & USART_SR_RXNE) && got < sizeof(raw)) { raw[got++] = d; }
-            }
-            if (sr & USART_SR_TXE) { u->DR = req[i++]; }
-        }
-        while (!(u->SR & USART_SR_TC)) {
-            const uint32_t sr = u->SR;
-            if (sr & (USART_SR_RXNE | USART_SR_ORE | USART_SR_FE | USART_SR_NE)) {
-                sr_or |= sr;
-                const uint8_t d = (uint8_t)u->DR;
-                if ((sr & USART_SR_RXNE) && got < sizeof(raw)) { raw[got++] = d; }
-            }
-        }
-        HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_RESET);
-        const uint32_t t0 = HAL_GetTick();
-        while ((HAL_GetTick() - t0) < 6u) {             /* reply window (return delay + 6 B) */
-            const uint32_t sr = u->SR;
-            if (sr & (USART_SR_RXNE | USART_SR_ORE | USART_SR_FE | USART_SR_NE)) {
-                sr_or |= sr;
-                const uint8_t d = (uint8_t)u->DR;
-                if ((sr & USART_SR_RXNE) && got < sizeof(raw)) { raw[got++] = d; }
-            }
-        }
+        const uint16_t got = Bus_XferPolled(req, (uint16_t)sizeof(req), raw, (uint16_t)sizeof(raw), 5u, &sr_or);
         char m[128];
         size_t n = put_str(m, 0u, "bus diag: PING ID");
         m[n++] = (char)('0' + id);
@@ -537,7 +572,6 @@ static void Bus_Diagnose(void)
         n = put_str(m, n, "\r\n");
         (void)HAL_UART_Transmit(&huart2, (const uint8_t *)m, (uint16_t)n, 50u);
     }
-    (void)u->SR; (void)u->DR;
 }
 #endif
 
