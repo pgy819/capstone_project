@@ -3,7 +3,10 @@
  *
  * Pin: set LASER_PORT_BASE / LASER_PIN_NUM below. Everything else follows from them.
  *
- *  D2 = PA10 (current wiring, team pin map): PA10 is USART1_RX of the servo bus. The team firmware
+ *  D7 = PA8 (our wiring v1, 2026-12-03, docs/PINMAP.md §0): the laser works in every build and the
+ *    servo bus keeps its RX on D2. This is the default.
+ *
+ *  D2 = PA10 (team wiring, kept for reference): PA10 is USART1_RX of the servo bus. The team firmware
  *    only writes to the bus, so the laser took D2. With the laser there:
  *      - env nucleo_f401re (Stage 1): laser ON, bus TX-only, no servo reads (boot self-check skipped,
  *        first 5 s slow move to home).
@@ -28,7 +31,7 @@
 
 /* ---- the only two lines to edit when the laser wire moves ---- */
 #define LASER_PORT_BASE   GPIOA_BASE
-#define LASER_PIN_NUM     10                 /* D2 = PA10 now; D7 = PA8 -> 8; D6 = PB10 -> GPIOB_BASE, 10 */
+#define LASER_PIN_NUM     8                  /* D7 = PA8 (our wiring v1, docs/PINMAP.md §0). Team wiring: D2 = 10 */
 
 #define LASER_PORT        ((GPIO_TypeDef *)LASER_PORT_BASE)
 #define LASER_PIN         ((uint16_t)(1u << LASER_PIN_NUM))

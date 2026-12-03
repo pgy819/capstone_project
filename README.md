@@ -50,7 +50,7 @@ capstone_project/
 - **STM32(Step 2):** 팀 배선(USART1 서보 버스 / USART6 Pi)과 팀 서보 ID(Pan 2, Tilt 1)로 옮겼고, Pi와는 패킷 v2(16 B, CRC-16, 양방향)로 통신합니다. 제어 법칙은 아직 v1 PD이며, 보간·외란 관측 제어로 갱신할 예정입니다. 실기 시험 전입니다.
 - **기구:** v0.4 설계 완료, 출력 검증 전. 자세한 내용은 [mechanical/README.md](mechanical/README.md)에 있습니다.
 
-## 배선 (팀 배선 계승, 기구 제작 완료로 고정)
+## 배선 (우리 배선 v1 — 전체 표는 docs/PINMAP.md §0)
 
 * **RPi 5 ↔ STM32 (USART6, 115,200 bps, 8N1, 패킷 v2)**
   * RPi `GPIO 14 (Pin 8, TXD)` → STM32 `PC7 (USART6_RX)` (`DMA2_Stream1` Circular)
@@ -60,6 +60,7 @@ capstone_project/
 * **STM32 ↔ Feetech 서보 버스 (USART1, 1,000,000 bps)**
   * STM32 `PA9 (USART1_TX)` → FE-URT-1 시리얼 버스 보드 (`DMA2_Stream7` Normal)
   * STM32 `PA10 (USART1_RX)` ← FE-URT-1 시리얼 버스 보드
+* **레이저 HW-493:** S → STM32 `PA8 (D7)`, `-` → GND (웹 ON/OFF). 전체 배선은 [docs/PINMAP.md](docs/PINMAP.md) §0 "우리 배선 v1"
   * 서보 ID: Pan = 2, Tilt = 1 (팀 배정). 부팅 때 두 서보를 위치 모드(모드 0)로 되돌림
 * 서보 구동 범위 제한 (v1): Pan `1024 ~ 3072` (±90°), Tilt `1365 ~ 2730` (±60°)
 
