@@ -67,6 +67,13 @@ Perception::Perception(const Config& cfg, const CameraModel& cam, IDetector* det
     : cfg_(cfg), cam_(cam), det_(det), log_(log), gimbal_(gimbal), est_(cfg, cam, gimbal), ncc_(cfg.ncc),
       mot_(cfg.mot, cfg.cam.main_w, cfg.cam.main_h), qual_(cfg.qual) {
   gain_ = cfg.cam.gain_init;
+  set_thresholds(cfg.det.thr_acquire, cfg.det.thr_track);
+}
+
+void Perception::set_thresholds(float acquire, float track) {
+  const float lo = std::max(0.05f, cfg_.det.score_min);
+  thr_acq_ = std::clamp(acquire, lo, 0.95f);
+  thr_trk_ = std::clamp(track, lo, thr_acq_);
 }
 
 // ---------------------------------------------------------------- time (Sec 5.1)
@@ -249,7 +256,7 @@ void Perception::handle_batch(const DetectionBatch& b, const FrameView& f, int64
       mot_.set_ego_shift(-cam_.fx() * (g1.psi - g0.psi), cam_.fx() * (g1.theta - g0.theta));
     }
     t_board_ = b.t_sof_ns;
-    batch_ids_ = mot_.update(b, &f, tc.thr_track, tc.score_min).det_track;
+    batch_ids_ = mot_.update(b, &f, thr_trk_, tc.score_min).det_track;
     // lock bookkeeping: the board may have dropped and re-created the track Perception still follows
     designated_ = mot_.designate(state_ == TrackState::SEARCH ? -1 : lock_id_, now);
     if (const MotTrack* lk = mot_.find(lock_id_)) { lock_t_seen_ = lk->t_seen; lock_has_hist_ = lk->has_hist; }
@@ -260,7 +267,7 @@ void Perception::handle_batch(const DetectionBatch& b, const FrameView& f, int64
   // collect persons for context search (Sec 3.13.1)
   if (state_ == TrackState::SEARCH || state_ == TrackState::REACQ) {
     for (const auto& d : b.dets)
-      if (d.cls == ObjClass::Person && d.score >= tc.thr_acquire && person_rois_.size() < 4)
+      if (d.cls == ObjClass::Person && d.score >= thr_acq_ && person_rois_.size() < 4)
         person_rois_.push_back(person_hand_roi(d.box, cfg_.cam.main_w, cfg_.cam.main_h));
   }
 
@@ -276,8 +283,10 @@ void Perception::handle_batch(const DetectionBatch& b, const FrameView& f, int64
       // the board's designated target (priority + hysteresis); before any track is confirmed,
       // the most confident detection as in v3
       if (mot_.excluded(id_of(d))) continue;   // operator stopped tracking this object
-      if (designated_ >= 0 && id_of(d) != designated_) continue;
-      if (d.score >= tc.thr_acquire && d.score > best_key) { best = &d; best_m = m; best_key = d.score; }
+      // Lock-On: the most confident detection wins (no priority / switch delay) unless the
+      // operator picked a track; otherwise the board's designated target.
+      if (designated_ >= 0 && id_of(d) != designated_ && !(lock_on_ && mot_.preferred() < 0)) continue;
+      if (d.score >= thr_acq_ && d.score > best_key) { best = &d; best_m = m; best_key = d.score; }
       continue;
     }
     if (other_target(id_of(d))) { sstats_.other_target_skipped++; continue; }
@@ -295,7 +304,7 @@ void Perception::handle_batch(const DetectionBatch& b, const FrameView& f, int64
     if (!g.pass) {
       log_meas(m, false, g.d2);
       stats_.meas_gated_out++;
-      if (d.score >= tc.thr_acquire && (!strong || d.score > strong->score)) strong = &d;
+      if (d.score >= thr_acq_ && (!strong || d.score > strong->score)) strong = &d;
       continue;
     }
     const double key = d.score * std::exp(-0.5 * g.d2);
@@ -331,7 +340,7 @@ void Perception::handle_batch(const DetectionBatch& b, const FrameView& f, int64
       const bool covered = est_.predict_pixel(b.t_sof_ns, &p, &sp) && p.x >= b.crop.x && p.y >= b.crop.y &&
                            p.x <= b.crop.x + b.crop.w && p.y <= b.crop.y + b.crop.h;
       if (!covered) break;
-      const bool ok = best && best->score >= tc.thr_track;
+      const bool ok = best && best->score >= thr_trk_;
       // a gated but weak detection (COCO 'cell phone' often scores 0.2-0.3) is neither evidence
       // for nor against: only a missing detection counts as a miss
       sprt_L_ = cfg_.trk.sprt_forget * sprt_L_ + (ok ? hit : (best ? 0.0 : miss));
@@ -389,7 +398,7 @@ void Perception::handle_batch(const DetectionBatch& b, const FrameView& f, int64
         if (state_ != TrackState::TRACK) set_state(TrackState::TRACK, StateReason::REACQ_DET, now);
         break;
       }
-      if (!best || best->score < tc.thr_track) break;
+      if (!best || best->score < thr_trk_) break;
       const HistFrame* h = hist(b.frame_seq);
       // NCC result for the same frame, if any (drift check, Sec 3.6)
       const NccHist* nh = nullptr;

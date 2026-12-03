@@ -78,6 +78,19 @@ class Perception {
   void op_clear_exclusions() { ops_.push_back({OpKind::CLEAR, -1}); }
   void op_retarget() { ops_.push_back({OpKind::RETARGET, -1}); }
 
+  // Confidence thresholds (web, live): `acquire` = first lock on a new object (high: rejects
+  // look-alikes), `track` = keep following the locked object (low: no drop-outs). Clamped to
+  // score_min <= track <= acquire <= 0.95.
+  void set_thresholds(float acquire, float track);
+  float thr_acquire() const { return thr_acq_; }
+  float thr_track() const { return thr_trk_; }
+  // Lock-On (web, default on): the locked object is followed until it is lost (coast + re-acquire
+  // window expired) or stopped from the web; then the most confident detection in view
+  // (>= acquire) is taken at once, without the board's priority weighting / switch delay.
+  // An operator "select" still wins. Off: v4 board priority (centre, size, approach, age).
+  void set_lock_on(bool on) { lock_on_ = on; }
+  bool lock_on() const { return lock_on_; }
+
  private:
   enum class OpKind : uint8_t { STOP, SELECT, CLEAR, RETARGET };
   struct Op {
@@ -124,6 +137,8 @@ class Perception {
   void log_est(int64_t t);
 
   const Config& cfg_;
+  float thr_acq_ = 0.6f, thr_trk_ = 0.3f;   // live copies of cfg_.det.thr_* (web)
+  bool lock_on_ = true;
   const CameraModel& cam_;
   IDetector* det_;
   BinLog* log_;

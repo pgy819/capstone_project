@@ -292,6 +292,19 @@ int main(int argc, char** argv) {
         say = op.set_home(tc) ? "Set home: current pose stored as front (servo centre 2048)"
                               : "Set home rejected: press E-STOP first and place the gimbal at the front by hand";
       }
+      else if (k == "thr") {
+        per.set_thresholds(float(web::json_num(cmd, "acquire").value_or(per.thr_acquire())),
+                           float(web::json_num(cmd, "track").value_or(per.thr_track())));
+        char t[96];
+        std::snprintf(t, sizeof t, "Confidence: acquire %.2f, track %.2f", per.thr_acquire(), per.thr_track());
+        say = t;
+      }
+      else if (k == "lockon") {
+        const bool on = web::json_str(cmd, "value").value_or("") == "on";
+        per.set_lock_on(on);
+        say = on ? "Lock-On ON: keep the locked target; when it is lost or stopped, take the most confident one"
+                 : "Lock-On OFF: board priority (centre, size, approach)";
+      }
       else if (k == "laser") {
         const bool on = web::json_str(cmd, "value").value_or("") == "on";
         say = op.set_laser(on, tc) ? (on ? "Laser: ON" : "Laser: OFF") : "Laser rejected: clear E-STOP first";
@@ -483,9 +496,10 @@ int main(int argc, char** argv) {
           j += "],\"stopped\":[";
           first = true;
           for (int id : per.board().excluded_ids()) { j += (first ? "" : ",") + std::to_string(id); first = false; }
-          std::snprintf(b, sizeof b, "],\"op\":{\"mode\":\"%s\",\"activity\":\"%s\",\"estop\":%s,\"laser\":%s,\"preferred\":%d,\"jog_dps\":%.0f},",
+          std::snprintf(b, sizeof b, "],\"op\":{\"mode\":\"%s\",\"activity\":\"%s\",\"estop\":%s,\"laser\":%s,\"preferred\":%d,\"jog_dps\":%.0f,"
+                        "\"thr_acq\":%.2f,\"thr_trk\":%.2f,\"lock_on\":%s},",
                         to_string(op.mode()), op.activity(tw), op.estopped() ? "true" : "false", op.laser() ? "true" : "false",
-                        per.board().preferred(), args.jog_dps);
+                        per.board().preferred(), args.jog_dps, per.thr_acquire(), per.thr_track(), per.lock_on() ? "true" : "false");
           j += b;
           if (link.is_open()) {
             const LinkStatusView ls = link.status();

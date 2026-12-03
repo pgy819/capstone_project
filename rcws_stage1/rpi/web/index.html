@@ -161,6 +161,21 @@ small.note { color: var(--muted); font-size: 12px; }
           <button data-c="phone">Phone</button><button data-c="ball">Ball</button><button data-c="person">Person</button>
         </div>
       </div>
+      <div class="row" style="margin-top:10px">
+        <span class="note">Lock-On</span>
+        <div class="seg" id="lockon">
+          <button data-v="on">ON</button><button data-v="off">OFF</button>
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <span class="note" style="min-width:150px">Acquire conf <b id="thr-acq-v">-</b></span>
+        <input type="range" id="thr-acq" min="0.15" max="0.95" step="0.05" style="flex:1">
+      </div>
+      <div class="row">
+        <span class="note" style="min-width:150px">Track conf <b id="thr-trk-v">-</b></span>
+        <input type="range" id="thr-trk" min="0.15" max="0.95" step="0.05" style="flex:1">
+      </div>
+      <small class="note">Acquire: needed to lock a NEW object (high = no look-alikes). Track: enough to keep following the locked one (low = no drop-outs).</small>
     </section>
 
     <section>
@@ -316,6 +331,13 @@ function onStatus(s) {
   $("t-size").textContent = T ? `${fmt(T.w, 0)}x${fmt(T.h, 0)} px / ${fmt(T.range, 1, " m")}` : "-";
   document.querySelectorAll("#cls button").forEach((b) => b.classList.toggle("on", b.dataset.c === s.cls));
   document.querySelectorAll("#mode button").forEach((b) => b.classList.toggle("on", (b.dataset.m === "auto") === (s.op.mode === "AUTO")));
+  document.querySelectorAll("#lockon button").forEach((b) => b.classList.toggle("on", (b.dataset.v === "on") === !!s.op.lock_on));
+  if (s.op.thr_acq !== undefined) {
+    $("thr-acq-v").textContent = fmt(s.op.thr_acq, 2);
+    $("thr-trk-v").textContent = fmt(s.op.thr_trk, 2);
+    if (document.activeElement !== $("thr-acq")) $("thr-acq").value = s.op.thr_acq;
+    if (document.activeElement !== $("thr-trk")) $("thr-trk").value = s.op.thr_trk;
+  }
   $("view-hint").textContent = `${AIM_EN[s.aim] || s.aim} | Frame ${s.frame}`;
   // servo
   if (L.open && L.guard !== "-") {
@@ -423,6 +445,9 @@ $("estop").onclick = () => {
 $("laser").onclick = () => send({ cmd: "laser", value: st && st.op.laser ? "off" : "on" });
 document.querySelectorAll("#cls button").forEach((b) => b.onclick = () => send({ cmd: "class", name: b.dataset.c }));
 document.querySelectorAll("#mode button").forEach((b) => b.onclick = () => send({ cmd: "mode", value: b.dataset.m }));
+document.querySelectorAll("#lockon button").forEach((b) => b.onclick = () => send({ cmd: "lockon", value: b.dataset.v }));
+$("thr-acq").onchange = () => send({ cmd: "thr", acquire: +$("thr-acq").value });
+$("thr-trk").onchange = () => send({ cmd: "thr", track: +$("thr-trk").value });
 $("set-home").onclick = () => {
   if (confirm("Store the CURRENT pose as home (front)? The gimbal must already face front. Both servos will report 2048 here from now on.")) send({ cmd: "set_home" });
 };
