@@ -14,6 +14,8 @@ two masters on one bus garble each other. Servo power on.
   python sts_tool.py read  --port COM5 2       position / voltage / temperature of ID 2
   python sts_tool.py info  --port COM5 1       mode, angle limits, offset, torque, position of ID 1
   python sts_tool.py torque --port COM5 1 off  torque off (limp: turn it by hand) / on
+  python sts_tool.py nudge --port COM5 1 100   turn ID 1 by +100 steps (8.8 deg) slowly, then hold.
+                                               Sign -> direction: try a small step first and look.
   python sts_tool.py center --port COM5 1      present position becomes 2048 (= the front), kept
                                                after power-off. Torque goes off first.
 
@@ -29,6 +31,7 @@ INST_PING, INST_READ, INST_WRITE = 0x01, 0x02, 0x03
 ADDR_ID, ADDR_LOCK = 5, 55            # EEPROM: ID; 55 = write lock (0 unlocked, 1 locked)
 ADDR_POS, ADDR_VOLT, ADDR_TEMP = 56, 62, 63
 ADDR_MIN_ANG, ADDR_MAX_ANG, ADDR_OFFSET, ADDR_MODE, ADDR_TORQUE = 9, 11, 31, 33, 40
+ADDR_ACC, ADDR_GOAL, ADDR_SPEED = 41, 42, 46
 MODES = {0: "position (servo)", 1: "constant speed (WHEEL: spins on a speed command)", 2: "PWM", 3: "step"}
 
 
@@ -162,6 +165,36 @@ def cmd_torque(a):
     print(f"ID {a.id} torque {a.state}")
 
 
+def cmd_nudge(a):
+    """Relative move inside the single-turn range [0, 4095]: never crosses the 0/4095 seam, so the
+    direction is fixed by the sign (the servo would otherwise take the other way round)."""
+    bus = Bus(a.port)
+    if not bus.ping(a.id):
+        sys.exit(f"ID {a.id} does not answer")
+    p0 = status(bus, a.id)[0]
+    if p0 is None:
+        sys.exit("position read failed")
+    if abs(a.delta) > 1024:
+        sys.exit("one nudge is at most 1024 steps (90 deg): repeat it")
+    goal = p0 + a.delta
+    if not 0 <= goal <= 4095:
+        sys.exit(f"{p0} {a.delta:+d} = {goal} leaves 0..4095 (the seam): turn by hand, or 'center' first")
+    spd = max(50, min(a.speed, 1000))
+    bus.write(a.id, ADDR_GOAL, [p0 & 0xFF, p0 >> 8, 0, 0, spd & 0xFF, spd >> 8]); time.sleep(0.02)  # hold here first
+    bus.write(a.id, ADDR_ACC, [20]); time.sleep(0.01)
+    bus.write(a.id, ADDR_TORQUE, [1]); time.sleep(0.05)
+    bus.write(a.id, ADDR_GOAL, [goal & 0xFF, goal >> 8, 0, 0, spd & 0xFF, spd >> 8])
+    t_end = time.time() + abs(a.delta) / spd + 1.5
+    p = p0
+    while time.time() < t_end:
+        time.sleep(0.1)
+        q = status(bus, a.id)[0]
+        p = q if q is not None else p
+        if abs(p - goal) <= 3:
+            break
+    print(f"ID {a.id}: {p0} -> {p} (goal {goal}), torque ON (holding). 'torque ... off' to release")
+
+
 def cmd_center(a):
     bus = Bus(a.port)
     if not bus.ping(a.id):
@@ -204,6 +237,9 @@ def main():
     i.set_defaults(fn=cmd_info)
     t = sub.add_parser("torque"); t.add_argument("--port", required=True); t.add_argument("id", type=int)
     t.add_argument("state", choices=["on", "off"]); t.set_defaults(fn=cmd_torque)
+    n = sub.add_parser("nudge"); n.add_argument("--port", required=True); n.add_argument("id", type=int)
+    n.add_argument("delta", type=int); n.add_argument("--speed", type=int, default=200)
+    n.set_defaults(fn=cmd_nudge)
     c = sub.add_parser("center"); c.add_argument("--port", required=True); c.add_argument("id", type=int)
     c.set_defaults(fn=cmd_center)
     w = sub.add_parser("setid"); w.add_argument("--port", required=True)
