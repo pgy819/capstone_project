@@ -156,6 +156,9 @@ static void Status_Task(void);
 /* unused when the boot self-check is compiled out (laser on PA10, laser.h) */
 static size_t put_str(char *b, size_t n, const char *s) __attribute__((unused));
 static size_t put_u16(char *b, size_t n, uint16_t v) __attribute__((unused));
+#if RCWS_BUS_HAS_RX
+static void Bus_Diagnose(void);
+#endif
 #endif
 void Error_Handler(void);
 
@@ -212,6 +215,9 @@ int main(void)
         n = (ok & 2u) ? put_u16(m, put_str(m, n, "pos "), t0) : put_str(m, n, "NO ANSWER");
         n = put_str(m, n, "  (front = 2048 after Set home)\r\n");
         (void)HAL_UART_Transmit(&huart2, (const uint8_t *)m, (uint16_t)n, 50u);
+        if (ok != 3u) {
+            Bus_Diagnose();     /* raw bytes on the RX line after one PING per ID: where it breaks */
+        }
 
         /* Start where the servos are: no motion at power-up (the old 2048 boot move could swing a
            not-yet-taught tilt into the frame). A servo outside its travel window means the front
@@ -458,6 +464,50 @@ static void Estop_Task(void)
         reported = 1u;
     }
 }
+
+#if RCWS_BUS_HAS_RX
+/* Boot-time bus diagnosis (only when the self-check failed): send one PING to ID 2 and ID 1 and
+   print every byte that came back on USART1 RX within 5 ms.
+     0 bytes            -> nothing reaches PA10: wire / URT-1 header pin / URT-1 power pin / GND
+     6 bytes = request  -> PA10 hears the bus (adapter echo) but no servo answers: ID / servo power
+     request + FF FF id 02 00 .. -> the servo answers: report it, the reply parser is suspect
+     other bytes        -> level (URT-1 switch 3V3) / ground / baud problem */
+static void Bus_Diagnose(void)
+{
+    static const uint8_t ids[2] = { STS_PAN_ID, STS_TILT_ID };
+    static const char hex[] = "0123456789ABCDEF";
+    for (uint32_t k = 0u; k < 2u; k++) {
+        const uint8_t id = ids[k];
+        uint8_t req[6] = { 0xFFu, 0xFFu, id, 0x02u, 0x01u, 0u };
+        req[5] = (uint8_t)~(uint8_t)(id + 0x02u + 0x01u);
+        static uint8_t raw[24];
+        memset(raw, 0, sizeof(raw));
+        uint16_t got = 0u;
+        (void)HAL_UART_AbortReceive(&huart1);
+        if (HAL_UART_Receive_IT(&huart1, raw, (uint16_t)sizeof(raw)) == HAL_OK) {
+            HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_SET);
+            (void)HAL_UART_Transmit(&huart1, req, (uint16_t)sizeof(req), 5u);
+            HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_RESET);
+            HAL_Delay(5);
+            got = (uint16_t)(sizeof(raw) - huart1.RxXferCount);
+            (void)HAL_UART_AbortReceive(&huart1);
+        }
+        char m[128];
+        size_t n = put_str(m, 0u, "bus diag: PING ID");
+        m[n++] = (char)('0' + id);
+        n = put_str(m, n, " -> ");
+        n = put_u16(m, n, got);
+        n = put_str(m, n, " bytes:");
+        for (uint16_t i = 0u; i < got && n < 118u; i++) {
+            m[n++] = ' ';
+            m[n++] = hex[raw[i] >> 4];
+            m[n++] = hex[raw[i] & 0x0Fu];
+        }
+        n = put_str(m, n, "\r\n");
+        (void)HAL_UART_Transmit(&huart2, (const uint8_t *)m, (uint16_t)n, 50u);
+    }
+}
+#endif
 
 /* tiny formatting helpers for the boot report (no printf in the image) */
 static size_t put_str(char *b, size_t n, const char *s)
