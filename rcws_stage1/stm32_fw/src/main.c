@@ -135,6 +135,7 @@ static uint8_t               g_ping_flags = 0u;             /* LINK_S_*_PING_OK 
 static volatile uint8_t      g_home_set = 0u;               /* LINK_S_HOME_SET: SET_HOME written */
 static uint8_t               calib_step = 0u;               /* TIM2: 0 idle, 1 pan, 2 tilt, 3 done */
 static volatile uint8_t      g_laser_on = 0u;               /* laser pin state, written by TIM2 */
+static volatile uint8_t      g_pos_unknown = 0u;            /* boot read failed: goals are not the servo positions */
 #endif
 
 /* ------------------------------------------------------------------------- */
@@ -231,7 +232,15 @@ int main(void)
         /* Start where the servos are: no motion at power-up (the old 2048 boot move could swing a
            not-yet-taught tilt into the frame). A servo outside its travel window means the front
            pose is not taught: stay limp (software ESTOP) until "Set home" or an explicit release. */
-        if (ok == 3u) {
+        if (ok != 3u) {
+            /* Position unknown: never move. The old fallback (slow move to 2048) spun a gimbal
+               whose front was not taught yet by half a turn (field 2026-12-03, Tilt front ~0).
+               Stay limp (software ESTOP) until the web: E-STOP -> place front -> Set home -> Clear. */
+            g_estop_sw = 1u;
+            g_pos_unknown = 1u;     /* web Clear is refused until Set home (the goal would be a guess) */
+            static const char w[] = "servo position unknown: torque off, no motion. Check servo power/bus, then RESET\r\n";
+            (void)HAL_UART_Transmit(&huart2, (const uint8_t *)w, (uint16_t)(sizeof(w) - 1u), 50u);
+        } else {
             ax_pan.goal  = (float)p0;
             ax_tilt.goal = (float)t0;
             g_pan_goal_u16  = p0;
@@ -321,7 +330,7 @@ static void Servo_ControlStep(void)
     const uint8_t fresh = (watchdog <= COMM_WATCHDOG_LIMIT) ? 1u : 0u;
     if (fresh && (flags & LINK_F_ESTOP_REQ)) {
         g_estop_sw = 1u;
-    } else if (fresh && (flags & LINK_F_ESTOP_CLEAR) && g_estop_sw && !g_estop) {
+    } else if (fresh && (flags & LINK_F_ESTOP_CLEAR) && g_estop_sw && !g_estop && !g_pos_unknown) {
         g_estop_sw = 0u;                   /* web release: limp, then RAMP back (B1 stays latched) */
         Guard_ClearEstop(&g_guard);
     }
@@ -369,6 +378,7 @@ static void Servo_ControlStep(void)
                 g_pan_goal_u16  = LINK_SERVO_CENTER;
                 g_tilt_goal_u16 = LINK_SERVO_CENTER;
                 g_home_set = 1u;
+                g_pos_unknown = 0u;            /* goals = 2048 = where the servos now are */
             }
             return;
         }
