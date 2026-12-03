@@ -102,6 +102,9 @@ main { max-width: 1520px; margin: 0 auto; padding: 20px max(20px, env(safe-area-
 /* ---------- live view ---------- */
 .view { position: relative; background: #000; border-radius: 14px; overflow: hidden; }
 .view img { display: block; width: 100%; height: auto; cursor: crosshair; }
+.stopbar { display: none; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.stopbar.show { display: flex; }
+.stopbar button { min-height: 36px; padding: 0 14px; font-size: 13.5px; color: var(--red); }
 .view .hint { position: absolute; left: 12px; bottom: 12px; font-size: 12.5px; color: #fff; background: rgba(0,0,0,.55);
   padding: 4px 10px; border-radius: 99px; pointer-events: none; backdrop-filter: blur(6px); }
 
@@ -224,15 +227,16 @@ details.adv[open] summary::before { transform: rotate(90deg); }
 
   <div class="col">
     <section class="card" id="capture" aria-live="polite">
-      <h2>New target <small id="cap-more"></small></h2>
-      <div class="imgs"><img id="cap-crop" alt="Captured target"><img id="cap-full" alt="Full frame at capture"></div>
-      <div class="q" id="cap-q">Tracking now. Keep tracking?</div>
+      <h2>Low confidence <small id="cap-more">asked once per target</small></h2>
+      <div class="imgs"><img id="cap-crop" alt="Tracked target"><div class="sub" id="cap-info" style="align-self:center"></div></div>
+      <div class="q" id="cap-q">Keep tracking?</div>
       <div class="btns2"><button class="primary" id="cap-keep">Keep tracking</button><button id="cap-stop">Stop tracking</button></div>
     </section>
 
     <section class="card o-view">
       <h2>Live view <small>Click a target to lock on</small></h2>
       <div class="view"><img id="live" alt="Live view" src="/stream.mjpg"><div class="hint" id="view-hint">–</div></div>
+      <div class="stopbar" id="stopbar"><span class="sub" id="stopbar-t">–</span><button id="stopbar-b">Stop tracking</button></div>
     </section>
 
     <section class="card o-cands">
@@ -271,7 +275,9 @@ details.adv[open] summary::before { transform: rotate(90deg); }
         <input type="range" id="thr-acq" min="0.15" max="0.95" step="0.05" aria-label="Acquire confidence"></div>
       <div class="slider"><div class="t"><span>Track confidence</span><b id="thr-trk-v">–</b></div>
         <input type="range" id="thr-trk" min="0.15" max="0.95" step="0.05" aria-label="Track confidence"></div>
-      <p class="sub" style="margin:6px 0 14px">Acquire locks a new object (high rejects look-alikes). Track keeps the locked one (low avoids drop-outs).</p>
+      <div class="slider"><div class="t"><span>Ask when confidence below</span><b id="ask-thr-v">–</b></div>
+        <input type="range" id="ask-thr" min="0.15" max="0.95" step="0.05" aria-label="Ask threshold"></div>
+      <p class="sub" style="margin:6px 0 14px">Tracking always starts at once. If the locked target's confidence stays below "Ask" for 0.5 s, you are asked once whether to keep it. Acquire locks a new object (high rejects look-alikes). Track keeps the locked one (low avoids drop-outs).</p>
       <dl class="kv">
         <dt>Target</dt><dd id="t-id">–</dd>
         <dt>Aim output</dt><dd id="t-aim">–</dd>
@@ -432,10 +438,10 @@ function connect() {
       addRow(m.level === "warn" ? "warn" : m.level === "state" ? "state" : "", m.level === "warn" ? "WARN" : m.level === "state" ? "STATE" : "INFO", m.text);
     }
     else if (m.type === "capture") onCapture(m.capture, true);
-    else if (m.type === "hello") (m.captures || []).slice(-1).forEach((c) => onCapture(c, false));
+    else if (m.type === "hello") {}
     else if (m.type === "sys") onSys(m);
     else if (m.type === "selfcheck") onCheck(m);
-    else if (m.type === "answered") { capQueue = capQueue.filter((q) => q.track !== m.track); showCapture(); }
+    else if (m.type === "answered") {}
   };
 }
 function paintConn() {
@@ -526,6 +532,8 @@ function onStatus(s) {
   $("d-tx").textContent = L.open ? `${L.sent} / ${L.werr}` : "–";
   $("d-rx").textContent = L.open && L.fresh ? `${L.rx_ok} / ${L.rx_err}` : "–";
   renderCands(s);
+  checkLowConf(s);
+  paintStopbar(s);
   checkRunning();
 }
 
@@ -561,31 +569,57 @@ function renderCands(s) {
   $("clear-stops").disabled = !stopped.length;
 }
 
-/* ---------- capture prompt (asked while tracking) ---------- */
-function onCapture(c, live) {
-  if (answered.has(c.n)) return;
-  if (live) addRow("state", "TARGET", `Locked #${c.track} ${CLS_EN[c.cls] || c.cls} (conf ${fmt(c.score, 2)})`);
-  if (!capQueue.find((q) => q.n === c.n)) capQueue.push(c);
-  showCapture();
+/* ---------- low-confidence prompt: tracking always starts; ask ONCE per target ---------- */
+let askThr = 0.40;
+try { const v = parseFloat(localStorage.getItem("rcws-ask")); if (v > 0) askThr = v; } catch (e) {}
+const asked = new Set(), kept = new Set();
+let lowSince = 0, lowId = -1, promptId = -1;
+function onCapture(c, live) {            // server capture event = a new lock: log only, no question
+  if (live) addRow("state", "TARGET", `Tracking #${c.track} ${CLS_EN[c.cls] || c.cls} (conf ${fmt(c.score, 2)})`);
 }
-function showCapture() {
-  const box = $("capture");
-  if (!capQueue.length) { box.classList.remove("show"); return; }
-  const c = capQueue[0];
-  $("cap-crop").src = c.crop; $("cap-full").src = c.img;
-  $("cap-q").textContent = `Tracking #${c.track} ${CLS_EN[c.cls] || c.cls} now. Keep tracking?`;
-  $("cap-more").textContent = capQueue.length > 1 ? `${capQueue.length - 1} more` : "keeps tracking if ignored";
-  box.classList.add("show");
+function checkLowConf(s) {
+  const k = (s.tracks || []).find((t) => t.lock);
+  if (!k || s.op.estop) { lowSince = 0; lowId = -1; if (promptId >= 0 && (!k || k.id !== promptId)) hidePrompt(); return; }
+  if (promptId >= 0 && k.id !== promptId) hidePrompt();           // target changed while asking
+  if (asked.has(k.id)) return;                                     // never ask twice for one target
+  if (k.score < askThr) {
+    if (lowId !== k.id) { lowId = k.id; lowSince = performance.now(); }
+    else if (performance.now() - lowSince > 500) showPrompt(k, s);
+  } else { lowId = -1; }
 }
+function showPrompt(k, s) {
+  asked.add(k.id);
+  promptId = k.id;
+  $("cap-crop").src = `/thumb/${k.id}.jpg?t=${Date.now()}`;
+  $("cap-info").textContent = `#${k.id} ${CLS_EN[s.cls] || s.cls} · confidence ${fmt(k.score, 2)} (ask below ${fmt(askThr, 2)})`;
+  $("cap-q").textContent = `Confidence is low. Keep tracking #${k.id}?`;
+  $("capture").classList.add("show");
+  addRow("warn", "ASK", `Low confidence on #${k.id} (${fmt(k.score, 2)}): keep tracking?`);
+}
+function hidePrompt() { $("capture").classList.remove("show"); promptId = -1; }
+function showCapture() {}
 function answer(stop) {
-  const c = capQueue.shift();
-  if (!c) return;
-  answered.add(c.n);
-  cmd({ cmd: stop ? "stop_track" : "keep", id: c.track }, stop ? `Stop tracking #${c.track}` : `Keep tracking #${c.track}`);
-  showCapture();
+  const id = promptId;
+  hidePrompt();
+  if (id < 0) return;
+  if (stop) cmd({ cmd: "stop_track", id }, `Stop tracking #${id}`);
+  else { kept.add(id); cmd({ cmd: "keep", id }, `Keep tracking #${id}`); }
 }
 $("cap-keep").onclick = () => answer(false);
 $("cap-stop").onclick = () => answer(true);
+function paintStopbar(s) {               // small stop button under the view once "keep" was chosen
+  const k = (s.tracks || []).find((t) => t.lock), show = !!(k && kept.has(k.id));
+  $("stopbar").classList.toggle("show", show);
+  if (show) { $("stopbar-t").textContent = `Tracking #${k.id} (kept at low confidence) · ${fmt(k.score, 2)}`; $("stopbar-b").dataset.id = k.id; }
+}
+$("stopbar-b").onclick = () => { const id = +$("stopbar-b").dataset.id; cmd({ cmd: "stop_track", id }, `Stop tracking #${id}`); };
+$("ask-thr").value = askThr; $("ask-thr-v").textContent = fmt(askThr, 2);
+$("ask-thr").addEventListener("input", () => { $("ask-thr-v").textContent = fmt(+$("ask-thr").value, 2); });
+$("ask-thr").addEventListener("change", () => {
+  askThr = +$("ask-thr").value;
+  try { localStorage.setItem("rcws-ask", String(askThr)); } catch (e) {}
+  addRow("done", "SET", `Ask below confidence ${fmt(askThr, 2)} (this browser)`);
+});
 
 function onSys(m) {
   $("d-temp").textContent = m.temp_c == null ? "–" : fmt(m.temp_c, 1, " °C");
