@@ -1,5 +1,7 @@
 #include "perception/aim.hpp"
 
+#include <cmath>
+
 namespace rcws {
 
 const char* to_string(AimMode m) {
@@ -49,6 +51,16 @@ AimOut decide_aim(const AimCfg& c, const AimInputs& in) {
   o.theta = in.est.theta;
   o.psi_d = in.est.psi_d;
   o.theta_d = in.est.theta_d;
+  // PREDICT (no measurement): the estimator extrapolates at constant rate; replace that with a rate
+  // decaying exp(-t/tau) so a target that stopped or vanished is not overshot (team ball5.py idea)
+  if (o.mode == AimMode::PREDICT && c.coast_damp_s > 0 && in.since_meas_s > 0) {
+    const double t = in.since_meas_s, tau = c.coast_damp_s, k = std::exp(-t / tau);
+    const double back = t - tau * (1.0 - k);          // CV travel minus damped travel, per unit rate
+    o.psi -= o.psi_d * back;
+    o.theta -= o.theta_d * back;
+    o.psi_d *= k;
+    o.theta_d *= k;
+  }
   return o;
 }
 

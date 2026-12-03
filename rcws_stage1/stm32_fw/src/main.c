@@ -124,6 +124,7 @@ static volatile uint8_t g_estop = 0u;          /* set by the main loop (B1), rea
 static volatile uint8_t g_estop_sw = 0u;       /* set by TIM2 from the link flag, latched */
 static float   KP_PAN = KP_DEFAULT, KD_PAN = KD_DEFAULT;     /* live: GAIN frame */
 static float   KP_TILT = KP_DEFAULT, KD_TILT = KD_DEFAULT;
+static float   DB_PAN = DEADBAND_PX, DB_TILT = DEADBAND_PX;   /* live: GAIN frame (v1 px) */
 static float   d_ex_lpf = 0.0f;
 static float   d_ey_lpf = 0.0f;
 static float   prev_err_x = 0.0f;
@@ -327,6 +328,8 @@ static void Servo_ControlStep(void)
         KD_PAN  = kd_p < KD_MAX ? kd_p : KD_MAX;
         KP_TILT = kp_t < KP_MAX ? kp_t : KP_MAX;
         KD_TILT = kd_t < KD_MAX ? kd_t : KD_MAX;
+        DB_PAN  = (float)g_gain_pkt.db_pan;
+        DB_TILT = (float)g_gain_pkt.db_tilt;
     }
     if (g_comm_watchdog < 0xFFFFFFFFu) {
         g_comm_watchdog++;
@@ -451,8 +454,8 @@ static void Servo_ControlStep(void)
             d_ex_lpf *= D_DECAY_SUBTICK;   /* sub-ticks between camera frames */
             d_ey_lpf *= D_DECAY_SUBTICK;
         }
-        const float ex = Guard_Deadband(pkt_err_x, DEADBAND_PX);
-        const float ey = Guard_Deadband(pkt_err_y, DEADBAND_PX);
+        const float ex = Guard_Deadband(pkt_err_x, DB_PAN);
+        const float ey = Guard_Deadband(pkt_err_y, DB_TILT);
         v_pan  = DIR_PAN  * (KP_PAN  * ex + KD_PAN  * d_ex_lpf);
         v_tilt = DIR_TILT * (KP_TILT * ey + KD_TILT * d_ey_lpf);
     }

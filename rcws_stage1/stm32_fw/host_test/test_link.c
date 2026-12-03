@@ -71,12 +71,12 @@ static void test_roundtrip(void)
     Link_EncodeStatus(f, &s);
     CHECK(!Link_DecodeAim(f, &b));            /* uplink frame is not an AIM frame */
     {
-        LinkGain_t g = { 7u, 500u, 3000u, 65535u, 0u }, h;
+        LinkGain_t g = { 7u, 500u, 3000u, 65535u, 0u, 43u, 255u }, h;
         uint8_t gf[LINK_FRAME_LEN];
         Link_EncodeGain(gf, &g);
         CHECK(gf[0] == 0xAA && gf[1] == 0x55 && gf[2] == 0x22);
         CHECK(Link_DecodeGain(gf, &h) && h.seq == 7u && h.kp_pan == 500u && h.kd_pan == 3000u &&
-              h.kp_tilt == 65535u && h.kd_tilt == 0u);
+              h.kp_tilt == 65535u && h.kd_tilt == 0u && h.db_pan == 43u && h.db_tilt == 255u);
         CHECK(!Link_DecodeAim(gf, &b));       /* a GAIN frame is not an AIM frame */
         gf[9] ^= 1u;
         CHECK(!Link_DecodeGain(gf, &h));      /* CRC */

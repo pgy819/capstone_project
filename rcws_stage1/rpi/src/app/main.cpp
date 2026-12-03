@@ -58,7 +58,13 @@ struct Args {
   double link_lead_ms = 0;             // extra prediction of the sent aim beyond the processing time (web: live)
   // STM32 loop gains (web: live). K = loop speed [1/s] (63 % of a step in 1/K s); d = KD / KP.
   // First field gains were K 2.35 /s (0.43 s) - too slow (2026-12-03).
-  double k_pan = 5.0, k_tilt = 5.0, d_ratio = 6.0;
+  double k_pan = 5.0, k_tilt = 5.0, d_ratio = 3.0;   // D 6 amplified box jitter on close objects
+  // deadband per axis [deg]: no correction inside (stops hunting at rest). 1 v1 px = 0.0467 deg.
+  double db_pan_deg = 0.3, db_tilt_deg = 0.3;
+  // hold zone that grows with the target: no correction while the target centre is within this
+  // fraction of its own box size from the aim point. A close (big) object's box centre jitters by a
+  // few % of the box every frame; without this the gimbal chases that jitter (field 2026-12-03).
+  double hold_frac = 0.10;
   std::string web_root = "web";        // operator web page (index.html) served with --preview
   double jog_dps = 20;                 // web jog rate at full deflection
 };
@@ -302,14 +308,32 @@ int main(int argc, char** argv) {
                               : "Set home rejected: press E-STOP first and place the gimbal at the front by hand";
       }
       else if (k == "tune") {
+        if (web::json_str(cmd, "preset").value_or("") == "team") {
+          // team ball5_2_best.ino (wheel mode, verified on this gimbal): Kp 5.5 / 6 steps/s per px,
+          // Kd/Kp ~2 per frame, deadzone 22 / 16 px, converted at ~0.105-0.16 deg per team px (mid)
+          args.k_pan = 3.8; args.k_tilt = 4.1; args.d_ratio = 2.0;
+          args.db_pan_deg = 2.9; args.db_tilt_deg = 2.1;
+        }
+        args.hold_frac = std::clamp(web::json_num(cmd, "hold") .value_or(args.hold_frac * 100.0) / 100.0, 0.0, 0.5);
+        args.db_pan_deg = std::clamp(web::json_num(cmd, "db_pan").value_or(args.db_pan_deg), 0.0, 10.0);
+        args.db_tilt_deg = std::clamp(web::json_num(cmd, "db_tilt").value_or(args.db_tilt_deg), 0.0, 10.0);
         args.k_pan = std::clamp(web::json_num(cmd, "k_pan").value_or(args.k_pan), 0.5, 25.0);
         args.k_tilt = std::clamp(web::json_num(cmd, "k_tilt").value_or(args.k_tilt), 0.5, 25.0);
         args.d_ratio = std::clamp(web::json_num(cmd, "d").value_or(args.d_ratio), 0.0, 20.0);
         args.link_lead_ms = std::clamp(web::json_num(cmd, "lead_ms").value_or(args.link_lead_ms), 0.0, 100.0);
         gain_dirty = true;
         char t[128];
-        std::snprintf(t, sizeof t, "Tuning: K pan %.1f /s, K tilt %.1f /s, D %.1f, lead %.0f ms",
-                      args.k_pan, args.k_tilt, args.d_ratio, args.link_lead_ms);
+        std::snprintf(t, sizeof t, "Tuning: K %.1f / %.1f /s, D %.1f, lead %.0f ms, deadband %.2f / %.2f deg",
+                      args.k_pan, args.k_tilt, args.d_ratio, args.link_lead_ms, args.db_pan_deg, args.db_tilt_deg);
+        say = t;
+      }
+      else if (k == "cam") {
+        const bool man = web::json_str(cmd, "mode").value_or(per.camera_manual() ? "manual" : "auto") == "manual";
+        per.set_camera_manual(man, int(web::json_num(cmd, "exp_us").value_or(per.camera_exposure_us())),
+                              float(web::json_num(cmd, "gain").value_or(per.camera_gain())));
+        char t[96];
+        if (man) std::snprintf(t, sizeof t, "Camera manual: exposure %d us, gain %.1f", per.camera_exposure_us(), per.camera_gain());
+        else std::snprintf(t, sizeof t, "Camera auto exposure / gain");
         say = t;
       }
       else if (k == "thr") {
@@ -353,6 +377,15 @@ int main(int argc, char** argv) {
     if (link.is_open()) {   // U1: aim to the STM32 right after the frame is processed
       const LinkStatusView ls0 = link.status();
       const LinkAim_t la = op.frame(per.aim(), link_seq++, args.link_lead_ms * 1e-3, now_ns(), &ls0);
+      // size-proportional hold zone (close objects): zero the error inside frac x box size
+      LinkAim_t la_tx = la;
+      if ((la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT) && args.hold_frac > 0) {
+        if (const auto bx = per.target_box()) {
+          const double per_px = kCountsPerRad * LINK_ERR_SCALE / std::max(1.0, cam.fx());   // 1/16 count per px
+          if (std::abs(la.err_pan) < args.hold_frac * bx->w * per_px) la_tx.err_pan = 0;
+          if (std::abs(la.err_tilt) < args.hold_frac * bx->h * per_px) la_tx.err_tilt = 0;
+        }
+      }
       // gains: on every web change and once a second (the STM32 boots with its own defaults)
       const LinkGain_t* gp = nullptr;
       LinkGain_t gf{};
@@ -362,11 +395,14 @@ int main(int argc, char** argv) {
         gf.seq = gain_seq++;
         gf.kp_pan = q(kpp); gf.kd_pan = q(kpp * args.d_ratio);
         gf.kp_tilt = q(kpt); gf.kd_tilt = q(kpt * args.d_ratio);
+        auto db = [](double deg) { return uint8_t(std::clamp(std::lround(deg / 0.0467), 0L, 255L)); };
+        gf.db_pan = db(args.db_pan_deg);
+        gf.db_tilt = db(args.db_tilt_deg);
         gp = &gf;
         gain_dirty = false;
         t_gain_sent = now_ns();
       }
-      link.send(la, gp);
+      link.send(la_tx, gp);
       if (log.is_open()) {
         RecLinkTx r{per.aim().t, fr.view.seq, la.seq, la.mode, la.flags, 0, la.err_pan, la.err_tilt, la.rate_pan, la.rate_tilt};
         log.write(RecType::LINK_TX, r);
@@ -531,10 +567,12 @@ int main(int argc, char** argv) {
           for (int id : per.board().excluded_ids()) { j += (first ? "" : ",") + std::to_string(id); first = false; }
           std::snprintf(b, sizeof b, "],\"op\":{\"mode\":\"%s\",\"activity\":\"%s\",\"estop\":%s,\"laser\":%s,\"preferred\":%d,\"jog_dps\":%.0f,"
                         "\"thr_acq\":%.2f,\"thr_trk\":%.2f,\"lock_on\":%s,"
-                        "\"k_pan\":%.1f,\"k_tilt\":%.1f,\"d\":%.1f,\"lead_ms\":%.0f},",
+                        "\"k_pan\":%.1f,\"k_tilt\":%.1f,\"d\":%.1f,\"lead_ms\":%.0f,\"db_pan\":%.2f,\"db_tilt\":%.2f,\"hold\":%.0f,"
+                        "\"cam_manual\":%s,\"exp_us\":%d,\"gain\":%.1f},",
                         to_string(op.mode()), op.activity(tw), op.estopped() ? "true" : "false", op.laser() ? "true" : "false",
                         per.board().preferred(), args.jog_dps, per.thr_acquire(), per.thr_track(), per.lock_on() ? "true" : "false",
-                        args.k_pan, args.k_tilt, args.d_ratio, args.link_lead_ms);
+                        args.k_pan, args.k_tilt, args.d_ratio, args.link_lead_ms, args.db_pan_deg, args.db_tilt_deg, args.hold_frac * 100.0,
+                        per.camera_manual() ? "true" : "false", per.camera_exposure_us(), per.camera_gain());
           j += b;
           if (link.is_open()) {
             const LinkStatusView ls = link.status();

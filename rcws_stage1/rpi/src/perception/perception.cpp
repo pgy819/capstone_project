@@ -70,6 +70,13 @@ Perception::Perception(const Config& cfg, const CameraModel& cam, IDetector* det
   set_thresholds(cfg.det.thr_acquire, cfg.det.thr_track);
 }
 
+void Perception::set_camera_manual(bool manual, int exposure_us, float gain) {
+  cam_manual_ = manual;
+  const int frame_us = int(1e6 / std::max(1.0, double(cfg_.cam.fps)));
+  man_exp_us_ = std::clamp(exposure_us, 100, std::max(100, frame_us - 200));
+  man_gain_ = std::clamp(gain, cfg_.cam.gain_min, cfg_.cam.gain_max);
+}
+
 void Perception::set_thresholds(float acquire, float track) {
   const float lo = std::max(0.05f, cfg_.det.score_min);
   thr_acq_ = std::clamp(acquire, lo, 0.95f);
@@ -648,6 +655,13 @@ void Perception::schedule(const FrameView& f) {
 // ---------------------------------------------------------------- camera control policy
 FrameControls Perception::controls(const FrameView& f) {
   FrameControls c;
+  if (cam_manual_) {
+    c.exposure_us = man_exp_us_;
+    gain_ = man_gain_;
+    c.analog_gain = gain_;
+    last_exp_us_ = c.exposure_us;
+    return c;
+  }
   const bool searching = state_ == TrackState::SEARCH || state_ == TrackState::REACQ;
   c.exposure_us = searching ? cfg_.cam.exposure_search_us : cfg_.cam.exposure_track_us;
   // ROI-referenced gain (Sec 3.13.5): exposure fixed, gain follows target luma
@@ -681,6 +695,7 @@ FrameControls Perception::controls(const FrameView& f) {
     gain_ = std::clamp(gain_, cfg_.cam.gain_min, cfg_.cam.gain_max);
   }
   c.analog_gain = gain_;
+  last_exp_us_ = c.exposure_us;
   return c;
 }
 

@@ -75,8 +75,8 @@ void Link_EncodeGain(uint8_t out[LINK_FRAME_LEN], const LinkGain_t *g)
     out[1] = LINK_SYNC1_DOWN;
     out[2] = LINK_TYPE_GAIN;
     out[3] = g->seq;
-    out[4] = 0u;
-    out[5] = 0u;
+    out[4] = g->db_pan;
+    out[5] = g->db_tilt;
     put16(&out[6], g->kp_pan);
     put16(&out[8], g->kd_pan);
     put16(&out[10], g->kp_tilt);
@@ -90,6 +90,8 @@ int Link_DecodeGain(const uint8_t f[LINK_FRAME_LEN], LinkGain_t *g)
         return 0;
     }
     g->seq     = f[3];
+    g->db_pan  = f[4];
+    g->db_tilt = f[5];
     g->kp_pan  = get16(&f[6]);
     g->kd_pan  = get16(&f[8]);
     g->kp_tilt = get16(&f[10]);

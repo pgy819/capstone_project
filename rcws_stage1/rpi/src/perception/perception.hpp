@@ -89,6 +89,13 @@ class Perception {
   // (>= acquire) is taken at once, without the board's priority weighting / switch delay.
   // An operator "select" still wins. Off: v4 board priority (centre, size, approach, age).
   void set_lock_on(bool on) { lock_on_ = on; }
+  // Camera exposure (web, live). Manual: fixed exposure [us] and analogue gain for every state
+  // (dark room / backlight / fast target: short exposure + high gain). Auto: config (search/track
+  // exposure, ROI-referenced gain).
+  void set_camera_manual(bool manual, int exposure_us, float gain);
+  bool camera_manual() const { return cam_manual_; }
+  int camera_exposure_us() const { return last_exp_us_; }
+  float camera_gain() const { return gain_; }
   bool lock_on() const { return lock_on_; }
 
  private:
@@ -139,6 +146,10 @@ class Perception {
   const Config& cfg_;
   float thr_acq_ = 0.6f, thr_trk_ = 0.3f;   // live copies of cfg_.det.thr_* (web)
   bool lock_on_ = true;
+  bool cam_manual_ = false;
+  int man_exp_us_ = 3000;
+  float man_gain_ = 4.f;
+  int last_exp_us_ = 0;
   const CameraModel& cam_;
   IDetector* det_;
   BinLog* log_;

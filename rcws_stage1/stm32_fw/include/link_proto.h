@@ -34,7 +34,8 @@
  *   14  crc16
  *
  *  Downlink GAIN (Pi -> STM32), on every web change and once a second (STM32 resets to defaults):
- *    0 0xAA, 1 0x55, 2 0x22 type GAIN, 3 seq, 4..5 reserved 0
+ *    0 0xAA, 1 0x55, 2 0x22 type GAIN, 3 seq,
+ *    4 deadband_pan u8, 5 deadband_tilt u8   [v1 px = 0.0467 deg; no correction inside]
  *    6 kp_pan u16, 8 kd_pan u16, 10 kp_tilt u16, 12 kd_tilt u16   [1e-5 per v1 px per 2 ms tick]
  *    (loop speed K [1/s] = 500 * 1.883 * kp = 941.5 * kp; firmware clamps kp <= 0.03, kd <= 0.3)
  *
@@ -139,6 +140,8 @@ typedef struct {
     uint16_t kd_pan;
     uint16_t kp_tilt;
     uint16_t kd_tilt;
+    uint8_t  db_pan;     /* deadband, v1 px */
+    uint8_t  db_tilt;
 } LinkGain_t;
 
 /** Sliding-window frame finder: any byte slip, garbage or truncated frame resynchronises at the

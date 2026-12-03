@@ -19,7 +19,7 @@ volatile VisionPacket_t g_vision_pkt     = { 0u, LINK_MODE_HOLD, 0u, 0, 0, 0, 0 
 volatile uint8_t        g_new_pkt_flag   = 0u;
 /* Start in "timed-out" state: no motion until the first valid packet. */
 volatile uint32_t       g_comm_watchdog  = COMM_WATCHDOG_LIMIT + 1u;
-volatile LinkGain_t     g_gain_pkt       = { 0u, 0u, 0u, 0u, 0u };
+volatile LinkGain_t     g_gain_pkt       = { 0u, 0u, 0u, 0u, 0u, 0u, 0u };
 volatile uint8_t        g_new_gain_flag  = 0u;
 
 volatile uint32_t g_proto_ok_count  = 0u;
@@ -59,6 +59,8 @@ void Protocol_ParseByte(uint8_t b)
         g_gain_pkt.kd_pan  = gn.kd_pan;
         g_gain_pkt.kp_tilt = gn.kp_tilt;
         g_gain_pkt.kd_tilt = gn.kd_tilt;
+        g_gain_pkt.db_pan  = gn.db_pan;
+        g_gain_pkt.db_tilt = gn.db_tilt;
         g_new_gain_flag    = 1u;
         __enable_irq();
         return;

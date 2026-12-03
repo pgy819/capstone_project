@@ -184,6 +184,21 @@ small.note { color: var(--muted); font-size: 12px; }
         <input type="range" id="tk-d" min="0" max="15" step="0.5" style="flex:1"></div>
       <div class="row"><span class="note" style="min-width:150px">Lead <b id="tk-lead-v">-</b> ms</span>
         <input type="range" id="tk-lead" min="0" max="100" step="5" style="flex:1"></div>
+      <div class="row"><span class="note" style="min-width:150px">Deadband pan <b id="tk-dbp-v">-</b> deg</span>
+        <input type="range" id="tk-dbp" min="0" max="4" step="0.05" style="flex:1"></div>
+      <div class="row"><span class="note" style="min-width:150px">Deadband tilt <b id="tk-dbt-v">-</b> deg</span>
+        <input type="range" id="tk-dbt" min="0" max="4" step="0.05" style="flex:1"></div>
+      <div class="row"><span class="note" style="min-width:150px">Hold zone <b id="tk-hold-v">-</b> % of box</span>
+        <input type="range" id="tk-hold" min="0" max="40" step="1" style="flex:1"></div>
+      <div class="row"><button id="tk-team" title="Team firmware gains converted (start point)">Team preset</button></div>
+      <h2 style="margin-top:14px">Camera</h2>
+      <div class="row"><span class="note">Exposure</span>
+        <div class="seg" id="cammode"><button data-v="auto">Auto</button><button data-v="manual">Manual</button></div></div>
+      <div class="row"><span class="note" style="min-width:150px">Exposure <b id="cam-exp-v">-</b> us</span>
+        <input type="range" id="cam-exp" min="100" max="8000" step="100" style="flex:1"></div>
+      <div class="row"><span class="note" style="min-width:150px">Gain <b id="cam-gain-v">-</b></span>
+        <input type="range" id="cam-gain" min="1" max="16" step="0.5" style="flex:1"></div>
+      <small class="note">Dark: longer exposure or higher gain. Fast target: short exposure (less blur) + higher gain.</small><br>
       <small class="note">K: higher = follows faster (too high: overshoot / shake). D: brakes overshoot. Lead: aims ahead by the delay.</small><br>
       <small class="note">Acquire: needed to lock a NEW object (high = no look-alikes). Track: enough to keep following the locked one (low = no drop-outs).</small>
     </section>
@@ -343,9 +358,12 @@ function onStatus(s) {
   document.querySelectorAll("#mode button").forEach((b) => b.classList.toggle("on", (b.dataset.m === "auto") === (s.op.mode === "AUTO")));
   document.querySelectorAll("#lockon button").forEach((b) => b.classList.toggle("on", (b.dataset.v === "on") === !!s.op.lock_on));
   if (s.op.k_pan !== undefined) {
-    const T = [["tk-pan", s.op.k_pan, 1], ["tk-tilt", s.op.k_tilt, 1], ["tk-d", s.op.d, 1], ["tk-lead", s.op.lead_ms, 0]];
+    const T = [["tk-pan", s.op.k_pan, 1], ["tk-tilt", s.op.k_tilt, 1], ["tk-d", s.op.d, 1], ["tk-lead", s.op.lead_ms, 0],
+               ["tk-dbp", s.op.db_pan, 2], ["tk-hold", s.op.hold, 0], ["tk-dbt", s.op.db_tilt, 2], ["cam-exp", s.op.exp_us, 0], ["cam-gain", s.op.gain, 1]];
     T.forEach(([id, v, d]) => { $(id + "-v").textContent = fmt(v, d); if (document.activeElement !== $(id)) $(id).value = v; });
   }
+  document.querySelectorAll("#cammode button").forEach((b) => b.classList.toggle("on", (b.dataset.v === "manual") === !!s.op.cam_manual));
+  $("cam-exp").disabled = $("cam-gain").disabled = !s.op.cam_manual;
   if (s.op.thr_acq !== undefined) {
     $("thr-acq-v").textContent = fmt(s.op.thr_acq, 2);
     $("thr-trk-v").textContent = fmt(s.op.thr_trk, 2);
@@ -465,6 +483,13 @@ $("tk-pan").onchange = () => send({ cmd: "tune", k_pan: +$("tk-pan").value });
 $("tk-tilt").onchange = () => send({ cmd: "tune", k_tilt: +$("tk-tilt").value });
 $("tk-d").onchange = () => send({ cmd: "tune", d: +$("tk-d").value });
 $("tk-lead").onchange = () => send({ cmd: "tune", lead_ms: +$("tk-lead").value });
+$("tk-dbp").onchange = () => send({ cmd: "tune", db_pan: +$("tk-dbp").value });
+$("tk-dbt").onchange = () => send({ cmd: "tune", db_tilt: +$("tk-dbt").value });
+$("tk-hold").onchange = () => send({ cmd: "tune", hold: +$("tk-hold").value });
+$("tk-team").onclick = () => send({ cmd: "tune", preset: "team" });
+document.querySelectorAll("#cammode button").forEach((b) => b.onclick = () => send({ cmd: "cam", mode: b.dataset.v }));
+$("cam-exp").onchange = () => send({ cmd: "cam", mode: "manual", exp_us: +$("cam-exp").value });
+$("cam-gain").onchange = () => send({ cmd: "cam", mode: "manual", gain: +$("cam-gain").value });
 $("thr-trk").onchange = () => send({ cmd: "thr", track: +$("thr-trk").value });
 $("set-home").onclick = () => {
   if (confirm("Store the CURRENT pose as home (front)? The gimbal must already face front. Both servos will report 2048 here from now on.")) send({ cmd: "set_home" });

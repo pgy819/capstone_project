@@ -80,7 +80,7 @@ std::map<std::string, Ref> registry(Config& c) {
   m["quality.sat_frac"] = &q.sat_frac; m["quality.blur_ratio"] = &q.blur_ratio;
   m["quality.bad_n"] = &q.bad_n; m["quality.good_n"] = &q.good_n;
 
-  m["aim.coast_follow_s"] = &c.aim.coast_follow_s;
+  m["aim.coast_follow_s"] = &c.aim.coast_follow_s; m["aim.coast_damp_s"] = &c.aim.coast_damp_s;
 
   auto& e = c.est;
   m["estimator.q_cv"] = &e.q_cv; m["estimator.q_ca"] = &e.q_ca;

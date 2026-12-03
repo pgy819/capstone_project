@@ -135,6 +135,7 @@ struct QualityCfg {
 // Aim output gate (scenarios I, J): what may be sent to the gimbal
 struct AimCfg {
   double coast_follow_s = 0.15;         // follow the prediction this long after the last measurement
+  double coast_damp_s = 0.18;           // ... with the predicted rate decaying exp(-t/tau) (team ball5.py DAMPING_TIME)
 };
 
 struct EstimatorCfg {
