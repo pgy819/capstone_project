@@ -53,6 +53,10 @@ extern volatile VisionPacket_t g_vision_pkt;
 extern volatile uint8_t        g_new_pkt_flag;
 extern volatile uint32_t       g_comm_watchdog;
 
+/* Latest GAIN frame (web tuning), applied by TIM2_IRQHandler at the next tick. */
+extern volatile LinkGain_t     g_gain_pkt;
+extern volatile uint8_t        g_new_gain_flag;
+
 /* Diagnostics (sent in the uplink) */
 extern volatile uint32_t g_proto_ok_count;
 extern volatile uint32_t g_proto_err_count;

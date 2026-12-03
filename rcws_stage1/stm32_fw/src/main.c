@@ -48,10 +48,13 @@
 /* ------------------------------------------------------------------------- */
 /* Control constants (STAGE1_SPEC Module B §2)                               */
 /* ------------------------------------------------------------------------- */
-#define KP_PAN          0.0025f
-#define KD_PAN          0.015f
-#define KP_TILT         0.0025f
-#define KD_TILT         0.015f
+/* Defaults until the Pi sends a GAIN frame (web tuning, link_proto.h). Loop speed K = 941.5 * KP [1/s]:
+   the first field gains 0.0025 gave K = 2.35/s (63 % of a step in 0.43 s) - far too slow (2026-12-03).
+   Default now K = 4.7/s; the web sets the rest live. Clamped: KP <= 0.03 (K 28/s), KD <= 0.3. */
+#define KP_DEFAULT      0.005f
+#define KD_DEFAULT      0.030f
+#define KP_MAX          0.03f
+#define KD_MAX          0.3f
 
 #define DIR_PAN         1.0f
 #define DIR_TILT        (1.0f)     /* field 2026-12-03: -1 moved the camera DOWN on jog-up (servo mounted the other way) */
@@ -119,6 +122,8 @@ static Guard_t      g_guard;
 static const GuardCfg_t k_guard_cfg = { COMM_WATCHDOG_LIMIT, COMM_TORQUE_OFF_LIMIT, RAMP_TICKS };
 static volatile uint8_t g_estop = 0u;          /* set by the main loop (B1), read by TIM2 */
 static volatile uint8_t g_estop_sw = 0u;       /* set by TIM2 from the link flag, latched */
+static float   KP_PAN = KP_DEFAULT, KD_PAN = KD_DEFAULT;     /* live: GAIN frame */
+static float   KP_TILT = KP_DEFAULT, KD_TILT = KD_DEFAULT;
 static float   d_ex_lpf = 0.0f;
 static float   d_ey_lpf = 0.0f;
 static float   prev_err_x = 0.0f;
@@ -313,6 +318,16 @@ static void Servo_ControlStep(void)
     pkt_rate_tilt = (float)g_vision_pkt.rate_tilt;
     new_flag  = g_new_pkt_flag;
     g_new_pkt_flag = 0u;
+    if (g_new_gain_flag) {                 /* web gain tuning (link_proto.h GAIN), clamped */
+        g_new_gain_flag = 0u;
+        const float s = (float)(1.0 / LINK_GAIN_SCALE);
+        const float kp_p = (float)g_gain_pkt.kp_pan * s, kd_p = (float)g_gain_pkt.kd_pan * s;
+        const float kp_t = (float)g_gain_pkt.kp_tilt * s, kd_t = (float)g_gain_pkt.kd_tilt * s;
+        KP_PAN  = kp_p < KP_MAX ? kp_p : KP_MAX;
+        KD_PAN  = kd_p < KD_MAX ? kd_p : KD_MAX;
+        KP_TILT = kp_t < KP_MAX ? kp_t : KP_MAX;
+        KD_TILT = kd_t < KD_MAX ? kd_t : KD_MAX;
+    }
     if (g_comm_watchdog < 0xFFFFFFFFu) {
         g_comm_watchdog++;
     }

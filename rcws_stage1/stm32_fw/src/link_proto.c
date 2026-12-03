@@ -69,6 +69,34 @@ void Link_EncodeStatus(uint8_t out[LINK_FRAME_LEN], const LinkStatus_t *s)
     seal(out);
 }
 
+void Link_EncodeGain(uint8_t out[LINK_FRAME_LEN], const LinkGain_t *g)
+{
+    out[0] = LINK_SYNC0;
+    out[1] = LINK_SYNC1_DOWN;
+    out[2] = LINK_TYPE_GAIN;
+    out[3] = g->seq;
+    out[4] = 0u;
+    out[5] = 0u;
+    put16(&out[6], g->kp_pan);
+    put16(&out[8], g->kd_pan);
+    put16(&out[10], g->kp_tilt);
+    put16(&out[12], g->kd_tilt);
+    seal(out);
+}
+
+int Link_DecodeGain(const uint8_t f[LINK_FRAME_LEN], LinkGain_t *g)
+{
+    if (f[0] != LINK_SYNC0 || f[1] != LINK_SYNC1_DOWN || f[2] != LINK_TYPE_GAIN || !crc_ok(f)) {
+        return 0;
+    }
+    g->seq     = f[3];
+    g->kp_pan  = get16(&f[6]);
+    g->kd_pan  = get16(&f[8]);
+    g->kp_tilt = get16(&f[10]);
+    g->kd_tilt = get16(&f[12]);
+    return 1;
+}
+
 int Link_DecodeAim(const uint8_t f[LINK_FRAME_LEN], LinkAim_t *a)
 {
     if (f[0] != LINK_SYNC0 || f[1] != LINK_SYNC1_DOWN || f[2] != LINK_TYPE_AIM || !crc_ok(f)) {

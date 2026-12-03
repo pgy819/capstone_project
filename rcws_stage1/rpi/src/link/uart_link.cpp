@@ -82,17 +82,22 @@ void UartLink::close() {
   if (fd_ >= 0) { ::close(fd_); fd_ = -1; }
 }
 
-void UartLink::send(const LinkAim_t& a) {
+void UartLink::send(const LinkAim_t& a, const LinkGain_t* g) {
   if (fd_ < 0) return;
   int queued = 0;
   if (ioctl(fd_, TIOCOUTQ, &queued) == 0 && queued > int(LINK_FRAME_LEN)) {
     tcflush(fd_, TCOFLUSH);   // stale aims behind a stalled line: drop them, the newest goes next
     flushes_++;
   }
-  uint8_t b[LINK_FRAME_LEN];
+  uint8_t b[2 * LINK_FRAME_LEN];
   Link_EncodeAim(b, &a);
-  const ssize_t n = ::write(fd_, b, sizeof b);
-  if (n == ssize_t(sizeof b)) sent_++;
+  size_t len = LINK_FRAME_LEN;
+  if (g) {
+    Link_EncodeGain(b + LINK_FRAME_LEN, g);
+    len += LINK_FRAME_LEN;
+  }
+  const ssize_t n = ::write(fd_, b, len);
+  if (n == ssize_t(len)) sent_++;
   else werr_++;   // partial frame: the STM32 frame finder discards it (CRC)
 }
 

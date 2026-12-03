@@ -19,6 +19,8 @@ volatile VisionPacket_t g_vision_pkt     = { 0u, LINK_MODE_HOLD, 0u, 0, 0, 0, 0 
 volatile uint8_t        g_new_pkt_flag   = 0u;
 /* Start in "timed-out" state: no motion until the first valid packet. */
 volatile uint32_t       g_comm_watchdog  = COMM_WATCHDOG_LIMIT + 1u;
+volatile LinkGain_t     g_gain_pkt       = { 0u, 0u, 0u, 0u, 0u };
+volatile uint8_t        g_new_gain_flag  = 0u;
 
 volatile uint32_t g_proto_ok_count  = 0u;
 volatile uint32_t g_proto_err_count = 0u;
@@ -47,6 +49,18 @@ void Protocol_ParseByte(uint8_t b)
         s_crc_err_seen = s_parser.crc_err;
     }
     if (!got) {
+        return;
+    }
+    LinkGain_t gn;
+    if (Link_DecodeGain(f, &gn)) {           /* web gain tuning: does not feed the comm watchdog */
+        __disable_irq();
+        g_gain_pkt.seq     = gn.seq;
+        g_gain_pkt.kp_pan  = gn.kp_pan;
+        g_gain_pkt.kd_pan  = gn.kd_pan;
+        g_gain_pkt.kp_tilt = gn.kp_tilt;
+        g_gain_pkt.kd_tilt = gn.kd_tilt;
+        g_new_gain_flag    = 1u;
+        __enable_irq();
         return;
     }
     LinkAim_t a;

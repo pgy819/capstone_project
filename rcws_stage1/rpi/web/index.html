@@ -175,6 +175,16 @@ small.note { color: var(--muted); font-size: 12px; }
         <span class="note" style="min-width:150px">Track conf <b id="thr-trk-v">-</b></span>
         <input type="range" id="thr-trk" min="0.15" max="0.95" step="0.05" style="flex:1">
       </div>
+      <h2 style="margin-top:14px">Tuning (live)</h2>
+      <div class="row"><span class="note" style="min-width:150px">Pan speed K <b id="tk-pan-v">-</b> /s</span>
+        <input type="range" id="tk-pan" min="1" max="20" step="0.5" style="flex:1"></div>
+      <div class="row"><span class="note" style="min-width:150px">Tilt speed K <b id="tk-tilt-v">-</b> /s</span>
+        <input type="range" id="tk-tilt" min="1" max="20" step="0.5" style="flex:1"></div>
+      <div class="row"><span class="note" style="min-width:150px">Damping D <b id="tk-d-v">-</b></span>
+        <input type="range" id="tk-d" min="0" max="15" step="0.5" style="flex:1"></div>
+      <div class="row"><span class="note" style="min-width:150px">Lead <b id="tk-lead-v">-</b> ms</span>
+        <input type="range" id="tk-lead" min="0" max="100" step="5" style="flex:1"></div>
+      <small class="note">K: higher = follows faster (too high: overshoot / shake). D: brakes overshoot. Lead: aims ahead by the delay.</small><br>
       <small class="note">Acquire: needed to lock a NEW object (high = no look-alikes). Track: enough to keep following the locked one (low = no drop-outs).</small>
     </section>
 
@@ -332,6 +342,10 @@ function onStatus(s) {
   document.querySelectorAll("#cls button").forEach((b) => b.classList.toggle("on", b.dataset.c === s.cls));
   document.querySelectorAll("#mode button").forEach((b) => b.classList.toggle("on", (b.dataset.m === "auto") === (s.op.mode === "AUTO")));
   document.querySelectorAll("#lockon button").forEach((b) => b.classList.toggle("on", (b.dataset.v === "on") === !!s.op.lock_on));
+  if (s.op.k_pan !== undefined) {
+    const T = [["tk-pan", s.op.k_pan, 1], ["tk-tilt", s.op.k_tilt, 1], ["tk-d", s.op.d, 1], ["tk-lead", s.op.lead_ms, 0]];
+    T.forEach(([id, v, d]) => { $(id + "-v").textContent = fmt(v, d); if (document.activeElement !== $(id)) $(id).value = v; });
+  }
   if (s.op.thr_acq !== undefined) {
     $("thr-acq-v").textContent = fmt(s.op.thr_acq, 2);
     $("thr-trk-v").textContent = fmt(s.op.thr_trk, 2);
@@ -447,6 +461,10 @@ document.querySelectorAll("#cls button").forEach((b) => b.onclick = () => send({
 document.querySelectorAll("#mode button").forEach((b) => b.onclick = () => send({ cmd: "mode", value: b.dataset.m }));
 document.querySelectorAll("#lockon button").forEach((b) => b.onclick = () => send({ cmd: "lockon", value: b.dataset.v }));
 $("thr-acq").onchange = () => send({ cmd: "thr", acquire: +$("thr-acq").value });
+$("tk-pan").onchange = () => send({ cmd: "tune", k_pan: +$("tk-pan").value });
+$("tk-tilt").onchange = () => send({ cmd: "tune", k_tilt: +$("tk-tilt").value });
+$("tk-d").onchange = () => send({ cmd: "tune", d: +$("tk-d").value });
+$("tk-lead").onchange = () => send({ cmd: "tune", lead_ms: +$("tk-lead").value });
 $("thr-trk").onchange = () => send({ cmd: "thr", track: +$("thr-trk").value });
 $("set-home").onclick = () => {
   if (confirm("Store the CURRENT pose as home (front)? The gimbal must already face front. Both servos will report 2048 here from now on.")) send({ cmd: "set_home" });

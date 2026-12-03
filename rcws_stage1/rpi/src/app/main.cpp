@@ -55,7 +55,10 @@ struct Args {
   std::string record;                  // directory: annotated frames at 30 fps of scene time (demo video)
   std::string uart;                    // STM32 link device (packet v2), empty = off
   int uart_baud = LINK_BAUD_DEFAULT;
-  double link_lead_ms = 0;             // extra prediction of the sent aim beyond the processing time
+  double link_lead_ms = 0;             // extra prediction of the sent aim beyond the processing time (web: live)
+  // STM32 loop gains (web: live). K = loop speed [1/s] (63 % of a step in 1/K s); d = KD / KP.
+  // First field gains were K 2.35 /s (0.43 s) - too slow (2026-12-03).
+  double k_pan = 5.0, k_tilt = 5.0, d_ratio = 6.0;
   std::string web_root = "web";        // operator web page (index.html) served with --preview
   double jog_dps = 20;                 // web jog rate at full deflection
 };
@@ -95,6 +98,9 @@ bool parse(int argc, char** argv, Args* a) {
     if (k == "--uart" && val(&a->uart)) continue;
     if (k == "--uart-baud" && val(&v)) { a->uart_baud = std::stoi(v); continue; }
     if (k == "--link-lead-ms" && val(&v)) { a->link_lead_ms = std::stod(v); continue; }
+    if (k == "--k-pan" && val(&v)) { a->k_pan = std::stod(v); continue; }
+    if (k == "--k-tilt" && val(&v)) { a->k_tilt = std::stod(v); continue; }
+    if (k == "--d-ratio" && val(&v)) { a->d_ratio = std::stod(v); continue; }
     if (k == "--web-root" && val(&a->web_root)) continue;
     if (k == "--jog-dps" && val(&v)) { a->jog_dps = std::stod(v); continue; }
     if (k == "--preview-view" && val(&a->preview_view)) {
@@ -216,6 +222,9 @@ int main(int argc, char** argv) {
     std::cerr << "uart: STM32 link on " << args.uart << " @ " << args.uart_baud << " (packet v2)\n";
   }
   uint8_t link_seq = 0;
+  uint8_t gain_seq = 0;
+  bool gain_dirty = true;     // first frame carries the gains
+  int64_t t_gain_sent = 0;
   uint32_t link_rx_logged = 0;
   OperatorCfg ocfg;
   ocfg.jog_dps = args.jog_dps;
@@ -292,6 +301,17 @@ int main(int argc, char** argv) {
         say = op.set_home(tc) ? "Set home: current pose stored as front (servo centre 2048)"
                               : "Set home rejected: press E-STOP first and place the gimbal at the front by hand";
       }
+      else if (k == "tune") {
+        args.k_pan = std::clamp(web::json_num(cmd, "k_pan").value_or(args.k_pan), 0.5, 25.0);
+        args.k_tilt = std::clamp(web::json_num(cmd, "k_tilt").value_or(args.k_tilt), 0.5, 25.0);
+        args.d_ratio = std::clamp(web::json_num(cmd, "d").value_or(args.d_ratio), 0.0, 20.0);
+        args.link_lead_ms = std::clamp(web::json_num(cmd, "lead_ms").value_or(args.link_lead_ms), 0.0, 100.0);
+        gain_dirty = true;
+        char t[128];
+        std::snprintf(t, sizeof t, "Tuning: K pan %.1f /s, K tilt %.1f /s, D %.1f, lead %.0f ms",
+                      args.k_pan, args.k_tilt, args.d_ratio, args.link_lead_ms);
+        say = t;
+      }
       else if (k == "thr") {
         per.set_thresholds(float(web::json_num(cmd, "acquire").value_or(per.thr_acquire())),
                            float(web::json_num(cmd, "track").value_or(per.thr_track())));
@@ -333,7 +353,20 @@ int main(int argc, char** argv) {
     if (link.is_open()) {   // U1: aim to the STM32 right after the frame is processed
       const LinkStatusView ls0 = link.status();
       const LinkAim_t la = op.frame(per.aim(), link_seq++, args.link_lead_ms * 1e-3, now_ns(), &ls0);
-      link.send(la);
+      // gains: on every web change and once a second (the STM32 boots with its own defaults)
+      const LinkGain_t* gp = nullptr;
+      LinkGain_t gf{};
+      if (gain_dirty || now_ns() - t_gain_sent > 1000000000LL) {
+        auto q = [](double x) { return uint16_t(std::clamp(std::lround(x * LINK_GAIN_SCALE), 0L, 65535L)); };
+        const double kpp = args.k_pan / 941.5, kpt = args.k_tilt / 941.5;
+        gf.seq = gain_seq++;
+        gf.kp_pan = q(kpp); gf.kd_pan = q(kpp * args.d_ratio);
+        gf.kp_tilt = q(kpt); gf.kd_tilt = q(kpt * args.d_ratio);
+        gp = &gf;
+        gain_dirty = false;
+        t_gain_sent = now_ns();
+      }
+      link.send(la, gp);
       if (log.is_open()) {
         RecLinkTx r{per.aim().t, fr.view.seq, la.seq, la.mode, la.flags, 0, la.err_pan, la.err_tilt, la.rate_pan, la.rate_tilt};
         log.write(RecType::LINK_TX, r);
@@ -497,9 +530,11 @@ int main(int argc, char** argv) {
           first = true;
           for (int id : per.board().excluded_ids()) { j += (first ? "" : ",") + std::to_string(id); first = false; }
           std::snprintf(b, sizeof b, "],\"op\":{\"mode\":\"%s\",\"activity\":\"%s\",\"estop\":%s,\"laser\":%s,\"preferred\":%d,\"jog_dps\":%.0f,"
-                        "\"thr_acq\":%.2f,\"thr_trk\":%.2f,\"lock_on\":%s},",
+                        "\"thr_acq\":%.2f,\"thr_trk\":%.2f,\"lock_on\":%s,"
+                        "\"k_pan\":%.1f,\"k_tilt\":%.1f,\"d\":%.1f,\"lead_ms\":%.0f},",
                         to_string(op.mode()), op.activity(tw), op.estopped() ? "true" : "false", op.laser() ? "true" : "false",
-                        per.board().preferred(), args.jog_dps, per.thr_acquire(), per.thr_track(), per.lock_on() ? "true" : "false");
+                        per.board().preferred(), args.jog_dps, per.thr_acquire(), per.thr_track(), per.lock_on() ? "true" : "false",
+                        args.k_pan, args.k_tilt, args.d_ratio, args.link_lead_ms);
           j += b;
           if (link.is_open()) {
             const LinkStatusView ls = link.status();

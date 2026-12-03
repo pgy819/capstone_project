@@ -33,6 +33,11 @@
  *   12  rate_tilt  i16  target angular rate, +up    [servo count/s]
  *   14  crc16
  *
+ *  Downlink GAIN (Pi -> STM32), on every web change and once a second (STM32 resets to defaults):
+ *    0 0xAA, 1 0x55, 2 0x22 type GAIN, 3 seq, 4..5 reserved 0
+ *    6 kp_pan u16, 8 kd_pan u16, 10 kp_tilt u16, 12 kd_tilt u16   [1e-5 per v1 px per 2 ms tick]
+ *    (loop speed K [1/s] = 500 * 1.883 * kp = 941.5 * kp; firmware clamps kp <= 0.03, kd <= 0.3)
+ *
  *  Uplink STATUS (STM32 -> Pi), 50 Hz:
  *    0  0xAA, 1 0x56, 2 0x81 type STATUS
  *    3  seq_echo   u8   seq of the last valid AIM frame
@@ -66,6 +71,8 @@ extern "C" {
 #define LINK_FRAME_LEN        16u
 #define LINK_TYPE_AIM         0x21u
 #define LINK_TYPE_STATUS      0x81u
+#define LINK_TYPE_GAIN        0x22u
+#define LINK_GAIN_SCALE       100000.0   /* gains are sent as u16 in 1e-5 */
 #define LINK_BAUD_DEFAULT     115200u
 
 #define LINK_ERR_SCALE        16      /* err_* LSB = 1/16 servo count */
@@ -126,6 +133,14 @@ typedef struct {
     uint8_t  laser;      /* 1 = laser output on (carried in guard bit 7); last so {..} inits stay valid */
 } LinkStatus_t;
 
+typedef struct {
+    uint8_t  seq;
+    uint16_t kp_pan;     /* 1e-5 */
+    uint16_t kd_pan;
+    uint16_t kp_tilt;
+    uint16_t kd_tilt;
+} LinkGain_t;
+
 /** Sliding-window frame finder: any byte slip, garbage or truncated frame resynchronises at the
  *  next valid header; a valid frame is reported exactly once. */
 typedef struct {
@@ -143,6 +158,9 @@ void Link_EncodeStatus(uint8_t out[LINK_FRAME_LEN], const LinkStatus_t *s);
 
 /** 1 when frame[] is a valid AIM frame (type and mode checked); fills *a. */
 int Link_DecodeAim(const uint8_t frame[LINK_FRAME_LEN], LinkAim_t *a);
+void Link_EncodeGain(uint8_t out[LINK_FRAME_LEN], const LinkGain_t *g);
+/** 1 when frame[] is a valid GAIN frame; fills *g. */
+int Link_DecodeGain(const uint8_t frame[LINK_FRAME_LEN], LinkGain_t *g);
 /** 1 when frame[] is a valid STATUS frame; fills *s. */
 int Link_DecodeStatus(const uint8_t frame[LINK_FRAME_LEN], LinkStatus_t *s);
 

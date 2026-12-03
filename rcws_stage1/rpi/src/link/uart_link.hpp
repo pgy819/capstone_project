@@ -41,7 +41,9 @@ class UartLink {
   bool is_open() const { return fd_ >= 0; }
 
   // vision thread
-  void send(const LinkAim_t& a);
+  // AIM frame, optionally followed by a GAIN frame in the same write (one write: the stale-queue
+  // flush below never drops the gain frame alone).
+  void send(const LinkAim_t& a, const LinkGain_t* g = nullptr);
   LinkStatusView status() const;
 
   uint64_t sent() const { return sent_.load(); }

@@ -70,6 +70,23 @@ static void test_roundtrip(void)
     s.guard = 4; s.laser = 0;
     Link_EncodeStatus(f, &s);
     CHECK(!Link_DecodeAim(f, &b));            /* uplink frame is not an AIM frame */
+    {
+        LinkGain_t g = { 7u, 500u, 3000u, 65535u, 0u }, h;
+        uint8_t gf[LINK_FRAME_LEN];
+        Link_EncodeGain(gf, &g);
+        CHECK(gf[0] == 0xAA && gf[1] == 0x55 && gf[2] == 0x22);
+        CHECK(Link_DecodeGain(gf, &h) && h.seq == 7u && h.kp_pan == 500u && h.kd_pan == 3000u &&
+              h.kp_tilt == 65535u && h.kd_tilt == 0u);
+        CHECK(!Link_DecodeAim(gf, &b));       /* a GAIN frame is not an AIM frame */
+        gf[9] ^= 1u;
+        CHECK(!Link_DecodeGain(gf, &h));      /* CRC */
+        Link_EncodeGain(gf, &g);
+        uint32_t ok0 = g_proto_ok_count, err0 = g_proto_err_count;
+        g_new_gain_flag = 0u;
+        for (unsigned i = 0; i < LINK_FRAME_LEN; i++) { Protocol_ParseByte(gf[i]); }
+        CHECK(g_new_gain_flag == 1u && g_gain_pkt.kd_pan == 3000u && g_proto_ok_count == ok0 &&
+              g_proto_err_count == err0);     /* gain frame: applied, not an AIM, not an error */
+    }
     LinkParser_t p;
     Link_ParserInit(&p, LINK_SYNC1_DOWN);
     int k = 0;
