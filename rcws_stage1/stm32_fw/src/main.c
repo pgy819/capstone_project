@@ -54,7 +54,7 @@
 #define KD_TILT         0.015f
 
 #define DIR_PAN         1.0f
-#define DIR_TILT        (-1.0f)
+#define DIR_TILT        (1.0f)     /* field 2026-12-03: -1 moved the camera DOWN on jog-up (servo mounted the other way) */
 
 /* Packet v2 carries the angle error in 1/16 servo count. The PD gains above were tuned on the v1
    virtual-pixel error (1920 px across the HFOV, 0.8145 mrad/px), so the error is converted back:
