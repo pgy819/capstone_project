@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""
+sts_tool.py — Feetech STS3215 bus check without the vendor FD program (FE-URT-1 USB).
+
+Finds which servo IDs answer, reads their position / voltage / temperature, and changes an ID
+(written to EEPROM, survives power-off). Same protocol as stm32_fw/src/feetech_sts.c.
+
+Wiring for this tool: FE-URT-1 USB -> PC (or Pi). Pull the STM32 D8 wire off the URT-1 first:
+two masters on one bus garble each other. Servo power on.
+
+  python sts_tool.py ports                     list serial ports
+  python sts_tool.py scan  --port COM5         IDs 0..253 that answer (+ position, V, degC)
+  python sts_tool.py setid --port COM5 1 2     ID 1 -> 2 (connect ONLY that servo)
+  python sts_tool.py read  --port COM5 2       position / voltage / temperature of ID 2
+
+Linux / Pi: --port /dev/ttyUSB0 (or /dev/ttyACM0). Needs pyserial: pip install pyserial
+Project IDs: Tilt 1, Pan 2, Stage 2 legs 3, 4, 5.
+"""
+import argparse
+import sys
+import time
+
+BAUD = 1_000_000
+INST_PING, INST_READ, INST_WRITE = 0x01, 0x02, 0x03
+ADDR_ID, ADDR_LOCK = 5, 55            # EEPROM: ID; 55 = write lock (0 unlocked, 1 locked)
+ADDR_POS, ADDR_VOLT, ADDR_TEMP = 56, 62, 63
+
+
+def checksum(body):
+    return (~sum(body)) & 0xFF
+
+
+def packet(sid, inst, params=b""):
+    body = bytes([sid, len(params) + 2, inst]) + bytes(params)
+    return b"\xff\xff" + body + bytes([checksum(body)])
+
+
+def parse_reply(buf, sid):
+    """(error, params) of the first valid status packet from `sid` in buf, else None.
+    The caller strips an echo of its own request first (half-duplex adapters may echo it)."""
+    i = buf.find(b"\xff\xff")
+    while 0 <= i and i + 4 <= len(buf):
+        rid, ln = buf[i + 2], buf[i + 3]
+        end = i + 4 + ln
+        if ln >= 2 and end <= len(buf) and rid == sid and checksum(buf[i + 2:end - 1]) == buf[end - 1]:
+            return buf[i + 4], bytes(buf[i + 5:end - 1])
+        i = buf.find(b"\xff\xff", i + 1)
+    return None
+
+
+class Bus:
+    def __init__(self, port):
+        import serial  # pyserial
+        self.s = serial.Serial(port, BAUD, timeout=0)
+
+    def xfer(self, sid, inst, params=b"", wait=0.006):
+        self.s.reset_input_buffer()
+        req = packet(sid, inst, params)
+        self.s.write(req)
+        self.s.flush()
+        t_end = time.time() + wait
+        buf = b""
+        while time.time() < t_end:
+            buf += self.s.read(256)
+            if len(buf) < len(req) and req.startswith(buf):
+                continue                                  # (part of) our own echo so far
+            r = parse_reply(buf[len(req):] if buf.startswith(req) else buf, sid)
+            if r is not None:
+                return r
+        return None
+
+    def ping(self, sid):
+        return self.xfer(sid, INST_PING) is not None
+
+    def read(self, sid, addr, n):
+        r = self.xfer(sid, INST_READ, bytes([addr, n]))
+        return None if r is None or len(r[1]) != n else r[1]
+
+    def write(self, sid, addr, data):
+        r = self.xfer(sid, INST_WRITE, bytes([addr]) + bytes(data), wait=0.02)
+        return r is not None
+
+
+def status(bus, sid):
+    p = bus.read(sid, ADDR_POS, 2)
+    v = bus.read(sid, ADDR_VOLT, 2)
+    pos = (p[0] | p[1] << 8) & 0x7FFF if p else None
+    return pos, (v[0] / 10.0 if v else None), (v[1] if v else None)
+
+
+def fmt(sid, st):
+    pos, volt, temp = st
+    return (f"  ID {sid:3d}: pos {pos if pos is not None else '?':>4}"
+            f"  {volt if volt is not None else '?'} V  {temp if temp is not None else '?'} degC")
+
+
+def cmd_ports(_):
+    from serial.tools import list_ports
+    for p in list_ports.comports():
+        print(f"  {p.device:12s} {p.description}")
+
+
+def cmd_scan(a):
+    bus = Bus(a.port)
+    found = []
+    for sid in range(0, 254):
+        if bus.ping(sid):
+            found.append(sid)
+            print(fmt(sid, status(bus, sid)))
+    if not found:
+        print("no servo answered: servo power? STM32 D8 wire pulled off the URT-1? right port?")
+    else:
+        print(f"answered: {found}   (project: Tilt 1, Pan 2, legs 3 4 5)")
+
+
+def cmd_read(a):
+    bus = Bus(a.port)
+    if not bus.ping(a.id):
+        sys.exit(f"ID {a.id} does not answer")
+    print(fmt(a.id, status(bus, a.id)))
+
+
+def cmd_setid(a):
+    if not (0 <= a.new <= 253) or a.old == a.new:
+        sys.exit("new ID must be 0..253 and differ from the old one")
+    bus = Bus(a.port)
+    if not bus.ping(a.old):
+        sys.exit(f"ID {a.old} does not answer (run scan)")
+    if bus.ping(a.new):
+        sys.exit(f"ID {a.new} is already on the bus: connect ONLY the servo to change")
+    bus.write(a.old, ADDR_LOCK, [0]); time.sleep(0.02)       # EEPROM unlock
+    bus.write(a.old, ADDR_ID, [a.new]); time.sleep(0.05)      # new ID (the reply comes from new ID)
+    bus.write(a.new, ADDR_LOCK, [1]); time.sleep(0.02)       # lock again under the new ID
+    if bus.ping(a.new) and not bus.ping(a.old):
+        print(f"ID {a.old} -> {a.new} done (kept after power-off)")
+        print(fmt(a.new, status(bus, a.new)))
+    else:
+        sys.exit("ID change not confirmed: run scan")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("ports").set_defaults(fn=cmd_ports)
+    s = sub.add_parser("scan"); s.add_argument("--port", required=True); s.set_defaults(fn=cmd_scan)
+    r = sub.add_parser("read"); r.add_argument("--port", required=True); r.add_argument("id", type=int)
+    r.set_defaults(fn=cmd_read)
+    w = sub.add_parser("setid"); w.add_argument("--port", required=True)
+    w.add_argument("old", type=int); w.add_argument("new", type=int); w.set_defaults(fn=cmd_setid)
+    a = ap.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()
