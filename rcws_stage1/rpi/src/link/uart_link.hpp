@@ -8,11 +8,13 @@
 // No heartbeat is needed: a silent vision thread means stale aims, so the STM32 watchdog holding
 // the gimbal after 0.5 s is the intended behaviour.
 #pragma once
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "link_proto.h"
 #include "perception/aim.hpp"
@@ -45,6 +47,15 @@ class UartLink {
   // flush below never drops the gain frame alone).
   void send(const LinkAim_t& a, const LinkGain_t* g = nullptr);
   LinkStatusView status() const;
+  // Goal positions reported by STATUS (50 Hz), kept 1.3 s. Linear interpolation at t; up to 0.1 s past
+  // the newest sample it extrapolates with the last rate. rate_* = count/s around t. false = no data.
+  bool goal_at(int64_t t_ns, double* pan, double* tilt, double* pan_cps = nullptr, double* tilt_cps = nullptr) const;
+  // STATUS frames are stamped on receipt; the STM32 sampled the goals about this much earlier
+  // (16 B at 115200 = 1.4 ms on the wire + main-loop jitter).
+  static constexpr int64_t kStatusLagNs = 2000000;
+  // Goal samples (t, pan, tilt counts) newer than t_ns, oldest first (relay identification).
+  struct GoalPoint { int64_t t; double pan, tilt; };
+  std::vector<GoalPoint> goals_since(int64_t t_ns) const;
 
   uint64_t sent() const { return sent_.load(); }
   uint64_t write_errors() const { return werr_.load(); }
@@ -58,6 +69,9 @@ class UartLink {
   std::atomic<uint64_t> sent_{0}, werr_{0}, flushes_{0};
   mutable std::mutex mu_;
   LinkStatusView st_;
+  struct GoalSample { int64_t t; double pan, tilt; };
+  std::array<GoalSample, 64> hist_{};
+  size_t hist_n_ = 0, hist_head_ = 0;   // ring: newest at hist_head_ - 1
 };
 
 }  // namespace rcws

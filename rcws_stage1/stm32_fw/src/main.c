@@ -50,9 +50,10 @@
 /* ------------------------------------------------------------------------- */
 /* Defaults until the Pi sends a GAIN frame (web tuning, link_proto.h). Loop speed K = 941.5 * KP [1/s]:
    the first field gains 0.0025 gave K = 2.35/s (63 % of a step in 0.43 s) - far too slow (2026-12-03).
-   Default now K = 4.7/s; the web sets the rest live. Clamped: KP <= 0.03 (K 28/s), KD <= 0.3. */
-#define KP_DEFAULT      0.005f
-#define KD_DEFAULT      0.030f
+   K 4.7/s ran past a target that stopped; the field choice is K 2.5-3 (2026-12-04) -> default 2.8/s.
+   The web sets the rest live. Clamped: KP <= 0.03 (K 28/s), KD <= 0.3. */
+#define KP_DEFAULT      0.003f
+#define KD_DEFAULT      0.009f
 #define KP_MAX          0.03f
 #define KD_MAX          0.3f
 
@@ -133,6 +134,16 @@ static float   DB_PAN = DEADBAND_PX, DB_TILT = DEADBAND_PX;   /* live: GAIN fram
 #define DB_STOP_DWELL   2u
 static DbHyst_t hy_pan  = { 0u, 0u };
 static DbHyst_t hy_tilt = { 0u, 0u };
+/* Between camera frames (500 Hz ticks, ~33 ms): the error of the last frame is integrated tick after
+   tick although the goal already moved toward it. With LINK_F_SELF_COMP the goal motion since the frame
+   arrived is removed from the error (the axis stops after moving what the frame asked for); without it
+   the P term stops after PKT_STALE_TICKS so a late or lost frame cannot keep pushing the goal past the
+   target (field 2026-12-03: the gimbal ran past a phone that had stopped). */
+#define PKT_STALE_TICKS   50u     /* 100 ms = 3 frames at 30 fps */
+#define RATE_FF_MAX       3400.0f /* count/s, = STS_DEFAULT_SPEED */
+static float    g0_pan = 0.0f, g0_tilt = 0.0f;   /* goals when the last frame arrived */
+static uint16_t pkt_age = 0u;                    /* ticks since the last frame */
+static uint8_t  comp_armed = 0u;                 /* 0: latch g0 on the next follow tick (after HOLD, jog, ...) */
 static float   d_ex_lpf = 0.0f;
 static float   d_ey_lpf = 0.0f;
 static float   prev_err_x = 0.0f;
@@ -386,6 +397,7 @@ static void Servo_ControlStep(void)
         is_first_track_frame = 1u;   /* no derivative kick when tracking resumes */
         Guard_DeadbandHystReset(&hy_pan);
         Guard_DeadbandHystReset(&hy_tilt);
+        comp_armed = 0u;
     }
     if (st == GUARD_TORQUE_OFF || st == GUARD_ESTOP) {
         /* limp: the goal is not moved; repeat the torque-off frame (a busy bus skips one) */
@@ -446,6 +458,7 @@ static void Servo_ControlStep(void)
         is_first_track_frame = 1u;   /* no derivative kick when tracking resumes */
         Guard_DeadbandHystReset(&hy_pan);
         Guard_DeadbandHystReset(&hy_tilt);
+        comp_armed = 0u;
     } else if (st == GUARD_RUN) {
         /* 4. Multi-rate incremental PD (velocity request in steps/tick). */
         if (new_flag) {
@@ -466,11 +479,39 @@ static void Servo_ControlStep(void)
             d_ex_lpf *= D_DECAY_SUBTICK;   /* sub-ticks between camera frames */
             d_ey_lpf *= D_DECAY_SUBTICK;
         }
-        const float ex = Guard_DeadbandHyst(&hy_pan,  pkt_err_x, DB_PAN,  DB_STOP_RATIO, DB_STOP_DWELL, new_flag);
-        const float ey = Guard_DeadbandHyst(&hy_tilt, pkt_err_y, DB_TILT, DB_STOP_RATIO, DB_STOP_DWELL, new_flag);
+        /* error now = frame error - own goal motion since the frame (+ target motion with feed-forward) */
+        if (new_flag || !comp_armed) {
+            comp_armed = 1u;
+            g0_pan  = ax_pan.goal;
+            g0_tilt = ax_tilt.goal;
+            pkt_age = 0u;
+        } else if (pkt_age < 0xFFFFu) {
+            pkt_age++;
+        }
+        const uint8_t self_comp = (flags & LINK_F_SELF_COMP) ? 1u : 0u;
+        const uint8_t ff_on = ((flags & LINK_F_RATE_FF) && pkt_age < PKT_STALE_TICKS) ? 1u : 0u;
+        float r_pan = 0.0f, r_tilt = 0.0f;               /* target rate [count/s], +right / +up */
+        if (ff_on) {
+            r_pan  = pkt_rate_pan  > RATE_FF_MAX ? RATE_FF_MAX : (pkt_rate_pan  < -RATE_FF_MAX ? -RATE_FF_MAX : pkt_rate_pan);
+            r_tilt = pkt_rate_tilt > RATE_FF_MAX ? RATE_FF_MAX : (pkt_rate_tilt < -RATE_FF_MAX ? -RATE_FF_MAX : pkt_rate_tilt);
+        }
+        float e_x = pkt_err_x, e_y = pkt_err_y;          /* v1 px; pan +right, tilt +down (image y) */
+        if (self_comp) {
+            const float age_s = (float)pkt_age * GUARD_TICK_S;
+            e_x += (r_pan  * age_s - DIR_PAN  * (ax_pan.goal  - g0_pan))  * V1PX_PER_COUNT;
+            e_y += (-r_tilt * age_s - DIR_TILT * (ax_tilt.goal - g0_tilt)) * V1PX_PER_COUNT;
+        } else if (pkt_age >= PKT_STALE_TICKS) {
+            e_x = 0.0f;                                  /* old frame: stop pushing, D decays */
+            e_y = 0.0f;
+        }
+        const float ex = Guard_DeadbandHyst(&hy_pan,  e_x, DB_PAN,  DB_STOP_RATIO, DB_STOP_DWELL, new_flag);
+        const float ey = Guard_DeadbandHyst(&hy_tilt, e_y, DB_TILT, DB_STOP_RATIO, DB_STOP_DWELL, new_flag);
         /* HOLD axis: no P and no D (D on box jitter alone used to nudge a resting axis) */
         v_pan  = hy_pan.moving  ? DIR_PAN  * (KP_PAN  * ex + KD_PAN  * d_ex_lpf) : 0.0f;
         v_tilt = hy_tilt.moving ? DIR_TILT * (KP_TILT * ey + KD_TILT * d_ey_lpf) : 0.0f;
+        /* feed-forward: same sign convention as JOG (+right, +up) */
+        v_pan  += DIR_PAN  * r_pan  * GUARD_TICK_S;
+        v_tilt += -DIR_TILT * r_tilt * GUARD_TICK_S;
     }
 
     /* 5. Velocity / acceleration limits, soft position limits with anti-windup; HOLD brakes to a stop. */

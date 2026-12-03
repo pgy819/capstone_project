@@ -27,6 +27,10 @@
  *                       bit2 ESTOP_CLEAR (release a software ESTOP; B1 ESTOP still needs RESET)
  *                       bit3 LASER_ON    (web laser switch; STM32 drives it only while the link is
  *                         fresh and no ESTOP is active, laser.h)
+ *                       bit4 RATE_FF     (rate_* = target rate, used as feed-forward; old Pi builds
+ *                         never set it, so their relative rates are ignored as before)
+ *                       bit5 SELF_COMP   (between frames the STM32 removes its own goal motion since the
+ *                         frame arrived from err_*: one frame never moves the goal more than it asked)
  *    6  err_pan    i16  target bearing relative to the camera axis, +right, [1/16 servo count]
  *    8  err_tilt   i16  target elevation relative to the camera axis, +up,  [1/16 servo count]
  *   10  rate_pan   i16  target angular rate, +right [servo count/s]  (feed-forward, U7)
@@ -98,6 +102,9 @@ extern "C" {
 #define LINK_F_ESTOP_REQ      0x02u
 #define LINK_F_ESTOP_CLEAR    0x04u
 #define LINK_F_LASER_ON       0x08u
+#define LINK_F_RATE_FF        0x10u   /* FOLLOW/PREDICT: rate_* is the target angular rate, add it as feed-forward */
+#define LINK_F_SELF_COMP      0x20u   /* FOLLOW/PREDICT: err_* is "target - goal at arrival"; the STM32
+                                         subtracts its own goal motion since the frame arrived */
 
 /* uplink guard byte */
 #define LINK_G_STATE_MASK     0x7Fu

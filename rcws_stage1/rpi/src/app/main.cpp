@@ -27,6 +27,7 @@
 #include "app/preview_server.hpp"
 #include "app/operator.hpp"
 #include "app/web_util.hpp"
+#include "control/servo_comp.hpp"
 #include "link/uart_link.hpp"
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -58,13 +59,19 @@ struct Args {
   double link_lead_ms = 0;             // extra prediction of the sent aim beyond the processing time (web: live)
   // STM32 loop gains (web: live). K = loop speed [1/s] (63 % of a step in 1/K s); d = KD / KP.
   // First field gains were K 2.35 /s (0.43 s) - too slow (2026-12-03).
-  double k_pan = 5.0, k_tilt = 5.0, d_ratio = 3.0;   // D 6 amplified box jitter on close objects
+  double k_pan = 2.8, k_tilt = 3.0, d_ratio = 3.0;   // field 2026-12-04: K 2.5-3 / 3 felt right; D 6 amplified box jitter
   // deadband per axis [deg]: no correction inside (stops hunting at rest). 1 v1 px = 0.0467 deg.
   double db_pan_deg = 0.3, db_tilt_deg = 0.3;
   // hold zone that grows with the target: no correction while the target centre is within this
   // fraction of its own box size from the aim point. A close (big) object's box centre jitters by a
   // few % of the box every frame; without this the gimbal chases that jitter (field 2026-12-03).
   double hold_frac = 0.10;
+  // delay compensation (control/servo_comp.hpp), web: live. comp = Smith-type self-motion
+  // compensation (Pi + STM32 LINK_F_SELF_COMP), ff = share of the target rate sent as feed-forward,
+  // sched = keep K x tau constant when the vision latency changes. Off until checked on the gimbal.
+  bool comp = false;
+  double ff = 0.0;
+  bool sched = true;
   std::string web_root = "web";        // operator web page (index.html) served with --preview
   double jog_dps = 20;                 // web jog rate at full deflection
 };
@@ -236,6 +243,19 @@ int main(int argc, char** argv) {
   constexpr double kHoldStopRatio = 0.5;
   constexpr int kHoldStopDwell = 2;
   HoldHyst hold_pan, hold_tilt;
+  // delay compensation / identification state
+  const GimbalSigns gsign;
+  double comp_lag[2] = {0.03, 0.03};    // goal -> image lag per axis [s] (RelayTune)
+  constexpr double kUartS = 0.003;      // Pi write -> STM32 frame (16-32 B at 115200 + DMA poll)
+  RelayCfg relay_cfg;
+  RelayTune tune(relay_cfg);
+  int tune_axis = -1;                   // -1 idle, 0 pan, 1 tilt
+  RelayResult tune_res[2];
+  int64_t tune_goal_t = 0;
+  LatencySched sched;
+  double k_sent[2] = {0, 0};
+  double ms_err[2] = {0, 0};            // mean-square tracking error (raw camera angle, ~3 s window)
+  int64_t t_err_prev = 0;
   uint8_t gain_seq = 0;
   bool gain_dirty = true;     // first frame carries the gains
   int64_t t_gain_sent = 0;
@@ -330,10 +350,53 @@ int main(int argc, char** argv) {
         args.d_ratio = std::clamp(web::json_num(cmd, "d").value_or(args.d_ratio), 0.0, 20.0);
         args.link_lead_ms = std::clamp(web::json_num(cmd, "lead_ms").value_or(args.link_lead_ms), 0.0, 100.0);
         gain_dirty = true;
+        sched.set_ref();   // the K set now is right for the delay seen now
         char t[128];
         std::snprintf(t, sizeof t, "Tuning: K %.1f / %.1f /s, D %.1f, lead %.0f ms, deadband %.2f / %.2f deg",
                       args.k_pan, args.k_tilt, args.d_ratio, args.link_lead_ms, args.db_pan_deg, args.db_tilt_deg);
         say = t;
+      }
+      else if (k == "autotune") {
+        if (web::json_str(cmd, "action").value_or("start") == "stop") {
+          if (tune_axis >= 0) { tune.abort("stopped from the web page"); tune_axis = -1; }
+          say = "Auto-tune stopped";
+        } else if (op.estopped() || op.mode() != OpMode::AUTO) {
+          say = "Auto-tune needs Auto mode without E-STOP";
+        } else if (per.state() != TrackState::TRACK || !link.is_open()) {
+          say = "Auto-tune: lock a target first (and connect the STM32)";
+        } else {
+          tune_axis = 0;
+          tune.start(tc);
+          tune_goal_t = tc;
+          say = "Auto-tune: hold the phone STILL. Pan, then tilt oscillate about 1-2 deg for a few seconds";
+        }
+      }
+      else if (k == "ctl") {
+        bool refused = false;
+        if (const auto v = web::json_str(cmd, "comp")) {
+          const bool on = *v == "on";
+          // a wrong sign would double the gimbal motion instead of removing it: only after Auto-tune
+          // has checked sign, scale and lag on this gimbal
+          if (on && !(tune_res[0].comp_ok() && tune_res[1].comp_ok())) refused = true;
+          else if (on != args.comp) {
+            args.comp = on;
+            const bool tuned = tune_res[0].ok && tune_res[1].ok;
+            if (tuned) {   // the delay the loop sees changes: switch to the K measured for it
+              args.k_pan = on ? tune_res[0].k_on : tune_res[0].k_off;
+              args.k_tilt = on ? tune_res[1].k_on : tune_res[1].k_off;
+            }
+            gain_dirty = true;
+            sched.set_ref();
+          }
+        }
+        args.ff = std::clamp(web::json_num(cmd, "ff").value_or(args.ff * 100.0) / 100.0, 0.0, 1.0);
+        if (const auto v = web::json_str(cmd, "sched")) { args.sched = *v == "on"; sched.set_ref(); gain_dirty = true; }
+        char t[160];
+        std::snprintf(t, sizeof t, "Compensation %s%s, feed-forward %.0f %%, latency schedule %s (K %.1f / %.1f)",
+                      args.comp ? "ON" : "OFF",
+                      args.comp && !(tune_res[0].comp_ok() && tune_res[1].comp_ok()) ? " (not calibrated: run Auto-tune)" : "",
+                      args.ff * 100.0, args.sched ? "on" : "off", args.k_pan, args.k_tilt);
+        say = refused ? std::string("Compensation needs a passed Auto-tune first (sign / scale / lag check)") : std::string(t);
       }
       else if (k == "cam") {
         const bool man = web::json_str(cmd, "mode").value_or(per.camera_manual() ? "manual" : "auto") == "manual";
@@ -385,14 +448,117 @@ int main(int argc, char** argv) {
 
     const FrameControls c = per.on_frame(fr.view);
     if (link.is_open()) {   // U1: aim to the STM32 right after the frame is processed
+      const int64_t t_now = now_ns();
+      const double pipe_s = (t_now - fr.view.t_sof_ns) * 1e-9;   // capture -> send
+      sched.update(pipe_s);
       const LinkStatusView ls0 = link.status();
-      const LinkAim_t la = op.frame(per.aim(), link_seq++, args.link_lead_ms * 1e-3, now_ns(), &ls0);
+      const LinkAim_t la = op.frame(per.aim(), link_seq++, args.link_lead_ms * 1e-3, t_now, &ls0);
+      LinkAim_t la_tx = la;
+      // raw camera angle of the locked target in this frame (relay identification, RMS readout)
+      bool raw_ok = false;
+      double raw_e[2] = {0, 0};
+      if (per.state() == TrackState::TRACK) {
+        if (const auto bx = per.target_box()) {
+          const Los l = cam.pixel_to_los(bx->cx(), bx->cy(), 0, 0, 2.0);
+          raw_e[0] = l.psi;
+          raw_e[1] = l.theta;
+          raw_ok = true;
+        }
+      }
+      if (raw_ok && la.mode == LINK_MODE_FOLLOW && t_err_prev) {
+        const double a = std::min(1.0, (t_now - t_err_prev) * 1e-9 / 3.0);
+        for (int i = 0; i < 2; ++i) ms_err[i] += a * (raw_e[i] * raw_e[i] - ms_err[i]);
+      }
+      t_err_prev = t_now;
+
+      if (tune_axis >= 0) {   // ---- relay identification (JOG at +-rate on one axis)
+        if (op.estopped() || op.mode() != OpMode::AUTO) tune.abort("stopped (E-STOP or manual mode)");
+        for (const auto& g : link.goals_since(tune_goal_t)) {
+          tune.add_goal(g.t, goal_to_rad(tune_axis == 0 ? g.pan : g.tilt, tune_axis == 0 ? gsign.pan : gsign.tilt));
+          tune_goal_t = g.t;
+        }
+        const int d = tune.frame(fr.view.t_sof_ns, raw_ok, raw_e[tune_axis], pipe_s, t_now);
+        if (tune.active() && d != 0) {
+          la_tx = LinkAim_t{};
+          la_tx.seq = la.seq;
+          la_tx.mode = LINK_MODE_JOG;
+          la_tx.flags = uint8_t(LINK_F_OPERATOR_HOLD | (la.flags & (LINK_F_LASER_ON | LINK_F_ESTOP_CLEAR)));
+          const int16_t rc = int16_t(std::lround(d * relay_cfg.rate * kCountsPerRad));
+          if (tune_axis == 0) la_tx.rate_pan = rc; else la_tx.rate_tilt = rc;
+        } else if (!tune.active()) {
+          const RelayResult& r = tune.result();
+          char t[256];
+          if (!r.ok) {
+            std::snprintf(t, sizeof t, "Auto-tune %s stopped: %s", tune_axis == 0 ? "pan" : "tilt", r.why.c_str());
+            tune_axis = -1;
+          } else {
+            tune_res[tune_axis] = r;
+            std::snprintf(t, sizeof t, "Auto-tune %s: loop delay %.0f ms (vision %.0f), servo lag %.0f ms, scale %.2f%s -> K %.1f (comp off) / %.1f (comp on)",
+                          tune_axis == 0 ? "pan" : "tilt", r.tau_s * 1e3, r.pipe_s * 1e3, r.lag_s * 1e3, r.scale,
+                          r.comp_ok() ? "" : " (CHECK: compensation unsafe on this axis)", r.k_off, r.k_on);
+            if (tune_axis == 0) {
+              tune_axis = 1;
+              tune.start(t_now);
+              tune_goal_t = t_now;
+            } else {
+              tune_axis = -1;
+              for (int i = 0; i < 2; ++i)
+                if (tune_res[i].comp_ok()) comp_lag[i] = tune_res[i].lag_s;
+              const bool c_ok = tune_res[0].comp_ok() && tune_res[1].comp_ok();
+              if (args.comp && !c_ok) args.comp = false;
+              args.k_pan = args.comp ? tune_res[0].k_on : tune_res[0].k_off;
+              args.k_tilt = args.comp ? tune_res[1].k_on : tune_res[1].k_off;
+              sched.set_rest(std::max(0.0, 0.5 * (tune_res[0].tau_s + tune_res[1].tau_s - tune_res[0].pipe_s - tune_res[1].pipe_s)));
+              sched.set_ref();
+              gain_dirty = true;
+              preview.push_event(event_json("info", t));
+              std::snprintf(t, sizeof t, "Auto-tune done: K set to %.1f / %.1f /s (phase margin 60 deg).%s", args.k_pan, args.k_tilt,
+                            c_ok ? " Compensation calibrated: turn it on to compare." : " Compensation NOT calibrated (sign/scale check failed).");
+            }
+          }
+          preview.push_event(event_json("info", t));
+        }
+      }
+
+      // ---- self-motion compensation + feed-forward (Smith-type, needs the STATUS goal history)
+      if (tune_axis < 0 && args.comp && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
+        const EstState es = per.estimate(fr.view.t_sof_ns);
+        const int64_t t_arr = t_now + int64_t(kUartS * 1e9);
+        double gp[2], gr[2], ga[2], dummy, cps[2], dcps;
+        const bool ok = es.valid &&
+                        link.goal_at(fr.view.t_sof_ns - int64_t(comp_lag[0] * 1e9), &gp[0], &dummy, &cps[0], &dcps) &&
+                        link.goal_at(fr.view.t_sof_ns - int64_t(comp_lag[1] * 1e9), &dummy, &gp[1], &dcps, &cps[1]) &&
+                        link.goal_at(t_arr, &ga[0], &ga[1]);
+        if (ok) {
+          const double sg[2] = {gsign.pan, gsign.tilt};
+          const double rel[2] = {es.psi, es.theta}, rel_d[2] = {es.psi_d, es.theta_d};
+          int16_t* e_out[2] = {&la_tx.err_pan, &la_tx.err_tilt};
+          int16_t* r_out[2] = {&la_tx.rate_pan, &la_tx.rate_tilt};
+          const bool predict = la.mode == LINK_MODE_PREDICT;
+          for (int i = 0; i < 2; ++i) {
+            gr[i] = cps[i] * sg[i] / kCountsPerRad;
+            CompIn ci;
+            ci.rel = rel[i];
+            ci.rel_d = rel_d[i];
+            ci.g_ref = goal_to_rad(gp[i], sg[i]);
+            ci.g_d = gr[i];
+            ci.goal_arr = goal_to_rad(ga[i], sg[i]);
+            ci.horizon_s = (t_arr - fr.view.t_sof_ns) * 1e-9 + comp_lag[i] + args.link_lead_ms * 1e-3;
+            ci.extrap = predict ? 0.5 : 1.0;
+            ci.ff = predict ? 0.0 : args.ff;
+            CompOut co = compute_comp(ci);
+            if (std::abs(co.v_target) < 1.0 * M_PI / 180) co.rate = 0;   // still target: no drift from rate noise
+            *e_out[i] = int16_t(std::clamp(std::lround(co.err * kCountsPerRad * LINK_ERR_SCALE), -16L * 700, 16L * 700));
+            *r_out[i] = int16_t(std::clamp(std::lround(co.rate * kCountsPerRad), -3400L, 3400L));
+          }
+          la_tx.flags = uint8_t(la_tx.flags | LINK_F_SELF_COMP | (args.ff > 0 ? LINK_F_RATE_FF : 0));
+        }
+      }
       // size-proportional hold zone (close objects) with start/stop hysteresis, same rule as the
       // STM32 deadband: an axis at rest starts when |err| leaves frac x box size, a moving axis keeps
       // correcting until |err| < kHoldStopRatio x that zone for kHoldStopDwell frames. A hard zone
       // alone made the gimbal park on the zone edge and toggle there on box jitter.
-      LinkAim_t la_tx = la;
-      if ((la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT) && args.hold_frac > 0) {
+      if (tune_axis < 0 && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT) && args.hold_frac > 0) {
         if (const auto bx = per.target_box()) {
           const double per_px = kCountsPerRad * LINK_ERR_SCALE / std::max(1.0, cam.fx());   // 1/16 count per px
           auto zone = [&](HoldHyst& h, int16_t& e, double size_px) {
@@ -417,9 +583,16 @@ int main(int argc, char** argv) {
       // gains: on every web change and once a second (the STM32 boots with its own defaults)
       const LinkGain_t* gp = nullptr;
       LinkGain_t gf{};
-      if (gain_dirty || now_ns() - t_gain_sent > 1000000000LL) {
+      // latency schedule (comp off only: with comp the loop no longer sees the vision delay)
+      const double fk = (args.sched && !args.comp) ? sched.factor() : 1.0;
+      const double k_eff[2] = {args.k_pan * fk, args.k_tilt * fk};
+      const bool k_moved = (std::abs(k_eff[0] - k_sent[0]) > 0.05 * k_sent[0] || std::abs(k_eff[1] - k_sent[1]) > 0.05 * k_sent[1]) &&
+                           now_ns() - t_gain_sent > 200000000LL;
+      if (gain_dirty || k_moved || now_ns() - t_gain_sent > 1000000000LL) {
         auto q = [](double x) { return uint16_t(std::clamp(std::lround(x * LINK_GAIN_SCALE), 0L, 65535L)); };
-        const double kpp = args.k_pan / 941.5, kpt = args.k_tilt / 941.5;
+        const double kpp = k_eff[0] / 941.5, kpt = k_eff[1] / 941.5;
+        k_sent[0] = k_eff[0];
+        k_sent[1] = k_eff[1];
         gf.seq = gain_seq++;
         gf.kp_pan = q(kpp); gf.kd_pan = q(kpp * args.d_ratio);
         gf.kp_tilt = q(kpt); gf.kd_tilt = q(kpt * args.d_ratio);
@@ -432,7 +605,7 @@ int main(int argc, char** argv) {
       }
       link.send(la_tx, gp);
       if (log.is_open()) {
-        RecLinkTx r{per.aim().t, fr.view.seq, la.seq, la.mode, la.flags, 0, la.err_pan, la.err_tilt, la.rate_pan, la.rate_tilt};
+        RecLinkTx r{per.aim().t, fr.view.seq, la_tx.seq, la_tx.mode, la_tx.flags, 0, la_tx.err_pan, la_tx.err_tilt, la_tx.rate_pan, la_tx.rate_tilt};
         log.write(RecType::LINK_TX, r);
         const LinkStatusView ls = link.status();
         if (ls.valid && ls.frames != link_rx_logged) {
@@ -602,6 +775,22 @@ int main(int argc, char** argv) {
                         args.k_pan, args.k_tilt, args.d_ratio, args.link_lead_ms, args.db_pan_deg, args.db_tilt_deg, args.hold_frac * 100.0,
                         per.camera_manual() ? "true" : "false", per.camera_exposure_us(), per.camera_gain());
           j += b;
+          {
+            auto res = [](const RelayResult& r) {
+              char x[200];
+              std::snprintf(x, sizeof x, "{\"ok\":%s,\"comp_ok\":%s,\"tau_ms\":%.0f,\"lag_ms\":%.0f,\"scale\":%.2f,\"k_off\":%.1f,\"k_on\":%.1f}",
+                            r.ok ? "true" : "false", r.comp_ok() ? "true" : "false", r.tau_s * 1e3, r.lag_s * 1e3, r.scale, r.k_off, r.k_on);
+              return std::string(x);
+            };
+            std::snprintf(b, sizeof b,
+                          "\"ctl\":{\"comp\":%s,\"ff\":%.0f,\"sched\":%s,\"k_eff_pan\":%.2f,\"k_eff_tilt\":%.2f,\"pipe_ms\":%.1f,"
+                          "\"tau_ms\":%.1f,\"tune\":\"%s\",\"rms_pan\":%.3f,\"rms_tilt\":%.3f,\"res\":[",
+                          args.comp ? "true" : "false", args.ff * 100.0, args.sched ? "true" : "false", k_sent[0], k_sent[1],
+                          sched.pipe_s() * 1e3, sched.tau_s() * 1e3, tune_axis == 0 ? "pan" : tune_axis == 1 ? "tilt" : "idle",
+                          std::sqrt(ms_err[0]) * 180 / M_PI, std::sqrt(ms_err[1]) * 180 / M_PI);
+            j += b;
+            j += res(tune_res[0]) + "," + res(tune_res[1]) + "]},";
+          }
           if (link.is_open()) {
             const LinkStatusView ls = link.status();
             const bool fresh = ls.valid && tw - ls.t_ns < 300000000LL;

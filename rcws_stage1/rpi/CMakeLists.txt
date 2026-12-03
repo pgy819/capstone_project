@@ -31,6 +31,7 @@ add_library(rcws_core STATIC
   src/perception/mot.cpp
   src/perception/quality.cpp
   src/perception/aim.cpp
+  src/control/servo_comp.cpp
   src/detect/detector.cpp
   src/record/binlog.cpp
   src/record/clip.cpp
@@ -97,6 +98,7 @@ add_executable(rcws_tests
   tests/test_scenarios.cpp
   tests/test_link.cpp
   tests/test_web.cpp
+  tests/test_servo_comp.cpp
   src/app/preview_server.cpp
   src/app/web_util.cpp
   src/app/operator.cpp

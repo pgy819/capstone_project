@@ -135,6 +135,7 @@ main { max-width: 1520px; margin: 0 auto; padding: 20px max(20px, env(safe-area-
   box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s ease; }
 .toggle.on { background: var(--red); border-color: var(--red); } .toggle.on::after { transform: translateX(24px); }
 .toggle.wait { background: var(--amber); border-color: var(--amber); } .toggle.wait::after { transform: translateX(24px); }
+.toggle.g.on { background: var(--green); border-color: var(--green); }
 
 /* ---------- sliders ---------- */
 .slider { padding: 10px 0; }
@@ -289,6 +290,12 @@ details.adv[open] summary::before { transform: rotate(90deg); }
 
     <section class="card o-tune">
       <h2>Tuning <small>applied live</small></h2>
+      <div class="btnrow" style="margin-top:0"><button class="primary" id="ct-tune" title="Relay test: measures the loop delay and sets K (hold the target still)">Auto-tune · hold phone still</button></div>
+      <p class="sub" id="ct-res" style="margin:8px 0 4px">Not tuned yet</p>
+      <div class="line"><span class="k">Delay compensation <span class="sub" id="ct-comp-s">off</span></span><button class="toggle g" id="ct-comp" aria-label="Delay compensation" title="Removes the gimbal's own motion from the delayed camera error (stops running past a target)"></button></div>
+      <div class="line"><span class="k">Latency schedule <span class="sub" id="ct-sched-s">–</span></span><button class="toggle g" id="ct-sched" aria-label="Latency schedule" title="Lowers K when the vision gets slower (keeps K x delay constant)"></button></div>
+      <div class="slider"><div class="t"><span>Feed-forward <span class="sub">(needs compensation)</span></span><b><span id="ct-ff-v">–</span><small>%</small></b></div><input type="range" id="ct-ff" min="0" max="100" step="10" aria-label="Feed-forward"></div>
+      <dl class="kv" style="margin:6px 0 14px"><dt>K in use (pan / tilt)</dt><dd id="ct-keff">–</dd><dt>Loop delay</dt><dd id="ct-tau">–</dd><dt>Track error RMS</dt><dd id="ct-rms">–</dd></dl>
       <div class="slider"><div class="t"><span>Pan speed K</span><b><span id="tk-pan-v">–</span><small>/s</small></b></div><input type="range" id="tk-pan" min="1" max="20" step="0.5" aria-label="Pan speed"></div>
       <div class="slider"><div class="t"><span>Tilt speed K</span><b><span id="tk-tilt-v">–</span><small>/s</small></b></div><input type="range" id="tk-tilt" min="1" max="20" step="0.5" aria-label="Tilt speed"></div>
       <div class="slider"><div class="t"><span>Damping D</span><b id="tk-d-v">–</b></div><input type="range" id="tk-d" min="0" max="15" step="0.5" aria-label="Damping"></div>
@@ -509,6 +516,28 @@ function onStatus(s) {
     $(id + "-v").textContent = fmt(v, d);
     if (document.activeElement !== $(id) && !dragging.has(id)) $(id).value = v;
   }
+  // delay compensation / auto-tune
+  if (s.ctl) {
+    const c = s.ctl;
+    $("ct-comp").classList.toggle("on", !!c.comp);
+    $("ct-comp-s").textContent = c.comp ? "on" : "off";
+    $("ct-sched").classList.toggle("on", !!c.sched);
+    $("ct-sched-s").textContent = c.comp ? "not needed with compensation" : (c.sched ? "on" : "off");
+    $("ct-ff-v").textContent = fmt(c.ff, 0);
+    if (document.activeElement !== $("ct-ff") && !dragging.has("ct-ff")) $("ct-ff").value = c.ff;
+    $("ct-keff").textContent = `${fmt(c.k_eff_pan, 1)} / ${fmt(c.k_eff_tilt, 1)} /s`;
+    $("ct-tau").textContent = `${fmt(c.tau_ms, 0)} ms (vision ${fmt(c.pipe_ms, 0)} ms)`;
+    $("ct-rms").textContent = `${fmt(c.rms_pan, 2)}° / ${fmt(c.rms_tilt, 2)}°`;
+    const tuning = c.tune !== "idle";
+    $("ct-tune").textContent = tuning ? `Tuning ${c.tune}… · stop` : "Auto-tune · hold phone still";
+    const [rp, rt] = c.res || [];
+    if (!tuning && rp && rt && rp.ok && rt.ok) {
+      const bad = [rp, rt].filter((r) => !r.comp_ok).length;
+      $("ct-res").textContent = `Delay ${rp.tau_ms} / ${rt.tau_ms} ms · servo lag ${rp.lag_ms} / ${rt.lag_ms} ms · scale ${rp.scale} / ${rt.scale}` +
+        ` → K ${rp.k_off} / ${rt.k_off} (comp off), ${rp.k_on} / ${rt.k_on} (comp on)` + (bad ? " · compensation check FAILED" : " · compensation ready");
+      $("ct-res").className = bad ? "sub warnt" : "sub";
+    } else if (tuning) { $("ct-res").textContent = "Keep the phone still in view. The gimbal rocks ~1–2° on one axis at a time."; $("ct-res").className = "sub"; }
+  }
   $("view-hint").textContent = `${s.state}${lockTxt} · ${s.aim} · frame ${s.frame}`;
 
   // servos
@@ -680,6 +709,14 @@ slider("tk-dbt", "Deadband tilt", "°", (v) => ({ cmd: "tune", db_tilt: v }));
 slider("tk-hold", "Hold zone", " %", (v) => ({ cmd: "tune", hold: v }));
 slider("cam-exp", "Exposure", " µs", (v) => ({ cmd: "cam", mode: "manual", exp_us: v }));
 slider("cam-gain", "Gain", "", (v) => ({ cmd: "cam", mode: "manual", gain: v }));
+slider("ct-ff", "Feed-forward", " %", (v) => ({ cmd: "ctl", ff: v }));
+$("ct-comp").onclick = () => { const on = !(st && st.ctl && st.ctl.comp); cmd({ cmd: "ctl", comp: on ? "on" : "off" }, on ? "Compensation on" : "Compensation off", (s) => s && s.ctl && !!s.ctl.comp === on); };
+$("ct-sched").onclick = () => { const on = !(st && st.ctl && st.ctl.sched); cmd({ cmd: "ctl", sched: on ? "on" : "off" }, on ? "Latency schedule on" : "Latency schedule off", (s) => s && s.ctl && !!s.ctl.sched === on); };
+$("ct-tune").onclick = () => {
+  const running = st && st.ctl && st.ctl.tune !== "idle";
+  cmd({ cmd: "autotune", action: running ? "stop" : "start" }, running ? "Stop auto-tune" : "Auto-tune",
+      running ? (s) => s && s.ctl && s.ctl.tune === "idle" : undefined);
+};
 $("tk-team").onclick = () => cmd({ cmd: "tune", preset: "team" }, "Team preset");
 $("set-home").onclick = () => { if (confirm("Store the CURRENT pose as front? The gimbal must already face front.")) cmd({ cmd: "set_home" }, "Set front pose", (s) => s && s.link && (s.link.flags & 0x80)); };
 $("home").onclick = () => cmd({ cmd: "home" }, "Return home", (s) => s && s.op.activity !== "HOME");

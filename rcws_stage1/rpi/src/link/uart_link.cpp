@@ -106,6 +106,37 @@ LinkStatusView UartLink::status() const {
   return st_;
 }
 
+bool UartLink::goal_at(int64_t t, double* pan, double* tilt, double* pan_cps, double* tilt_cps) const {
+  std::lock_guard<std::mutex> lk(mu_);
+  if (hist_n_ < 2) return false;
+  const size_t N = hist_.size();
+  auto at = [&](size_t k) -> const GoalSample& { return hist_[(hist_head_ + N - hist_n_ + k) % N]; };   // k = 0 oldest
+  if (t < at(0).t) return false;
+  size_t i = hist_n_ - 1;                       // newest sample with time <= t
+  while (i > 0 && at(i).t > t) --i;
+  const GoalSample& a = at(i == hist_n_ - 1 ? i - 1 : i);
+  const GoalSample& b = at(i == hist_n_ - 1 ? i : i + 1);
+  const double span = double(std::max<int64_t>(1, b.t - a.t));
+  if (i == hist_n_ - 1 && t - b.t > 100000000) t = b.t + 100000000;   // extrapolate at most 0.1 s
+  const double f = double(t - a.t) / span;
+  *pan = a.pan + f * (b.pan - a.pan);
+  *tilt = a.tilt + f * (b.tilt - a.tilt);
+  if (pan_cps) *pan_cps = (b.pan - a.pan) / (span * 1e-9);
+  if (tilt_cps) *tilt_cps = (b.tilt - a.tilt) / (span * 1e-9);
+  return true;
+}
+
+std::vector<UartLink::GoalPoint> UartLink::goals_since(int64_t t_ns) const {
+  std::lock_guard<std::mutex> lk(mu_);
+  std::vector<GoalPoint> v;
+  const size_t N = hist_.size();
+  for (size_t k = 0; k < hist_n_; ++k) {
+    const GoalSample& g = hist_[(hist_head_ + N - hist_n_ + k) % N];
+    if (g.t > t_ns) v.push_back({g.t, g.pan, g.tilt});
+  }
+  return v;
+}
+
 void UartLink::rx_loop() {
   LinkParser_t p;
   Link_ParserInit(&p, LINK_SYNC1_UP);
@@ -122,6 +153,9 @@ void UartLink::rx_loop() {
       std::lock_guard<std::mutex> lk(mu_);
       st_.valid = true;
       st_.t_ns = now_ns();
+      hist_[hist_head_] = GoalSample{st_.t_ns - kStatusLagNs, double(s.pan_goal), double(s.tilt_goal)};
+      hist_head_ = (hist_head_ + 1) % hist_.size();
+      hist_n_ = std::min(hist_n_ + 1, hist_.size());
       st_.s = s;
       st_.frames = p.frames;
       st_.crc_err = p.crc_err;
