@@ -231,6 +231,11 @@ int main(int argc, char** argv) {
     std::cerr << "uart: STM32 link on " << args.uart << " @ " << args.uart_baud << " (packet v2)\n";
   }
   uint8_t link_seq = 0;
+  // hold-zone hysteresis state per axis (see the hold zone after op.frame)
+  struct HoldHyst { bool moving = false; int below = 0; };
+  constexpr double kHoldStopRatio = 0.5;
+  constexpr int kHoldStopDwell = 2;
+  HoldHyst hold_pan, hold_tilt;
   uint8_t gain_seq = 0;
   bool gain_dirty = true;     // first frame carries the gains
   int64_t t_gain_sent = 0;
@@ -382,14 +387,32 @@ int main(int argc, char** argv) {
     if (link.is_open()) {   // U1: aim to the STM32 right after the frame is processed
       const LinkStatusView ls0 = link.status();
       const LinkAim_t la = op.frame(per.aim(), link_seq++, args.link_lead_ms * 1e-3, now_ns(), &ls0);
-      // size-proportional hold zone (close objects): zero the error inside frac x box size
+      // size-proportional hold zone (close objects) with start/stop hysteresis, same rule as the
+      // STM32 deadband: an axis at rest starts when |err| leaves frac x box size, a moving axis keeps
+      // correcting until |err| < kHoldStopRatio x that zone for kHoldStopDwell frames. A hard zone
+      // alone made the gimbal park on the zone edge and toggle there on box jitter.
       LinkAim_t la_tx = la;
       if ((la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT) && args.hold_frac > 0) {
         if (const auto bx = per.target_box()) {
           const double per_px = kCountsPerRad * LINK_ERR_SCALE / std::max(1.0, cam.fx());   // 1/16 count per px
-          if (std::abs(la.err_pan) < args.hold_frac * bx->w * per_px) la_tx.err_pan = 0;
-          if (std::abs(la.err_tilt) < args.hold_frac * bx->h * per_px) la_tx.err_tilt = 0;
+          auto zone = [&](HoldHyst& h, int16_t& e, double size_px) {
+            const double start = args.hold_frac * size_px * per_px, a = std::abs(double(e));
+            if (!h.moving) {
+              if (a > start) { h.moving = true; h.below = 0; }
+            } else if (a < kHoldStopRatio * start) {
+              if (++h.below >= kHoldStopDwell) { h.moving = false; h.below = 0; }
+            } else {
+              h.below = 0;
+            }
+            if (!h.moving) e = 0;
+          };
+          zone(hold_pan, la_tx.err_pan, bx->w);
+          zone(hold_tilt, la_tx.err_tilt, bx->h);
+        } else {
+          hold_pan = {}; hold_tilt = {};
         }
+      } else {
+        hold_pan = {}; hold_tilt = {};
       }
       // gains: on every web change and once a second (the STM32 boots with its own defaults)
       const LinkGain_t* gp = nullptr;

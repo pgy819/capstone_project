@@ -48,6 +48,25 @@ AxisLimits_t Guard_Limits(float pos_min, float pos_max, float v_max_dps, float a
 float Guard_Deadband(float e, float db);
 
 /**
+ * Deadband with start/stop hysteresis, per axis (adapted from the team's wheel-mode "start at 100 %,
+ * stop at 65 %" rule for our position-mode incremental PD):
+ *  - HOLD -> MOVE as soon as one camera frame has |e| > db (no extra delay on a real move).
+ *  - MOVE -> HOLD only after `dwell` consecutive frames with |e| <= stop_ratio * db
+ *    (one noisy frame does not stop the axis, one noisy frame does not start it).
+ *  - While moving the output is the soft deadband around stop_ratio * db, so the axis settles closer
+ *    to the centre than db instead of parking on the db edge and chattering there.
+ * State changes only on a new camera frame (new_frame = 1); between frames the 500 Hz ticks reuse it.
+ * Returns the shaped error; *moving tells the caller whether the axis may move at all (P and D).
+ */
+typedef struct {
+    uint8_t moving;           /* 0 = HOLD, 1 = MOVE */
+    uint8_t below;            /* consecutive frames under the stop threshold */
+} DbHyst_t;
+
+float Guard_DeadbandHyst(DbHyst_t *h, float e, float db, float stop_ratio, uint8_t dwell, uint8_t new_frame);
+static inline void Guard_DeadbandHystReset(DbHyst_t *h) { h->moving = 0u; h->below = 0u; }
+
+/**
  * One tick of motion shaping. v_cmd is the requested goal velocity [steps/tick] (the PD increment);
  * braking = 1 ignores v_cmd and decelerates to zero at a_brake. Returns the new goal.
  */

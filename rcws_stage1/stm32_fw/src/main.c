@@ -125,6 +125,14 @@ static volatile uint8_t g_estop_sw = 0u;       /* set by TIM2 from the link flag
 static float   KP_PAN = KP_DEFAULT, KD_PAN = KD_DEFAULT;     /* live: GAIN frame */
 static float   KP_TILT = KP_DEFAULT, KD_TILT = KD_DEFAULT;
 static float   DB_PAN = DEADBAND_PX, DB_TILT = DEADBAND_PX;   /* live: GAIN frame (v1 px) */
+/* Deadband hysteresis (servo_guard.h Guard_DeadbandHyst): start at DB, stop at DB_STOP_RATIO x DB
+   held for DB_STOP_DWELL camera frames. Team code: 100 % / 65 % on a wheel-mode speed; ours is a soft
+   deadband on a position-mode PD, so the stop ratio is lower (the axis keeps a small residual until
+   the stop threshold) and a 2-frame dwell rejects single-frame box jitter. */
+#define DB_STOP_RATIO   0.5f
+#define DB_STOP_DWELL   2u
+static DbHyst_t hy_pan  = { 0u, 0u };
+static DbHyst_t hy_tilt = { 0u, 0u };
 static float   d_ex_lpf = 0.0f;
 static float   d_ey_lpf = 0.0f;
 static float   prev_err_x = 0.0f;
@@ -376,6 +384,8 @@ static void Servo_ControlStep(void)
         d_ex_lpf = 0.0f;
         d_ey_lpf = 0.0f;
         is_first_track_frame = 1u;   /* no derivative kick when tracking resumes */
+        Guard_DeadbandHystReset(&hy_pan);
+        Guard_DeadbandHystReset(&hy_tilt);
     }
     if (st == GUARD_TORQUE_OFF || st == GUARD_ESTOP) {
         /* limp: the goal is not moved; repeat the torque-off frame (a busy bus skips one) */
@@ -434,6 +444,8 @@ static void Servo_ControlStep(void)
             v_tilt = v_tilt > hmax ? hmax : (v_tilt < -hmax ? -hmax : v_tilt);
         }
         is_first_track_frame = 1u;   /* no derivative kick when tracking resumes */
+        Guard_DeadbandHystReset(&hy_pan);
+        Guard_DeadbandHystReset(&hy_tilt);
     } else if (st == GUARD_RUN) {
         /* 4. Multi-rate incremental PD (velocity request in steps/tick). */
         if (new_flag) {
@@ -454,10 +466,11 @@ static void Servo_ControlStep(void)
             d_ex_lpf *= D_DECAY_SUBTICK;   /* sub-ticks between camera frames */
             d_ey_lpf *= D_DECAY_SUBTICK;
         }
-        const float ex = Guard_Deadband(pkt_err_x, DB_PAN);
-        const float ey = Guard_Deadband(pkt_err_y, DB_TILT);
-        v_pan  = DIR_PAN  * (KP_PAN  * ex + KD_PAN  * d_ex_lpf);
-        v_tilt = DIR_TILT * (KP_TILT * ey + KD_TILT * d_ey_lpf);
+        const float ex = Guard_DeadbandHyst(&hy_pan,  pkt_err_x, DB_PAN,  DB_STOP_RATIO, DB_STOP_DWELL, new_flag);
+        const float ey = Guard_DeadbandHyst(&hy_tilt, pkt_err_y, DB_TILT, DB_STOP_RATIO, DB_STOP_DWELL, new_flag);
+        /* HOLD axis: no P and no D (D on box jitter alone used to nudge a resting axis) */
+        v_pan  = hy_pan.moving  ? DIR_PAN  * (KP_PAN  * ex + KD_PAN  * d_ex_lpf) : 0.0f;
+        v_tilt = hy_tilt.moving ? DIR_TILT * (KP_TILT * ey + KD_TILT * d_ey_lpf) : 0.0f;
     }
 
     /* 5. Velocity / acceleration limits, soft position limits with anti-windup; HOLD brakes to a stop. */

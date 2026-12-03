@@ -28,6 +28,27 @@ float Guard_Deadband(float e, float db)
     return 0.0f;
 }
 
+float Guard_DeadbandHyst(DbHyst_t *h, float e, float db, float stop_ratio, uint8_t dwell, uint8_t new_frame)
+{
+    if (db <= 0.0f) {                       /* deadband off: always move, plain error */
+        h->moving = 1u;
+        h->below = 0u;
+        return e;
+    }
+    const float a = (e < 0.0f) ? -e : e;
+    const float stop = stop_ratio * db;
+    if (new_frame) {
+        if (!h->moving) {
+            if (a > db) { h->moving = 1u; h->below = 0u; }
+        } else if (a <= stop) {
+            if (++h->below >= dwell) { h->moving = 0u; h->below = 0u; }
+        } else {
+            h->below = 0u;
+        }
+    }
+    return h->moving ? Guard_Deadband(e, stop) : 0.0f;
+}
+
 float Guard_AxisStep(AxisState_t *s, const AxisLimits_t *l, float v_cmd, uint8_t braking)
 {
     const float target = braking ? 0.0f : clampf(v_cmd, -l->v_max, l->v_max);

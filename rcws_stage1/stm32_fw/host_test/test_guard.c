@@ -20,6 +20,32 @@ static void test_limits_and_deadband(void)
     CHECK(Guard_Deadband(10.0f, 3.0f) == 7.0f && Guard_Deadband(-10.0f, 3.0f) == -7.0f);
 }
 
+static void test_deadband_hysteresis(void)
+{
+    DbHyst_t h = { 0u, 0u };
+    /* rest: 2.9 < db 3 never starts, even for many frames */
+    for (int i = 0; i < 10; i++) CHECK(Guard_DeadbandHyst(&h, 2.9f, 3.0f, 0.5f, 2u, 1u) == 0.0f && !h.moving);
+    /* 3.5 > db: starts on that frame, output measured from the stop threshold 1.5 */
+    CHECK(fabsf(Guard_DeadbandHyst(&h, 3.5f, 3.0f, 0.5f, 2u, 1u) - 2.0f) < 1e-6f && h.moving);
+    /* back inside db but above stop: keeps moving (the plain deadband would stop here) */
+    CHECK(fabsf(Guard_DeadbandHyst(&h, -2.5f, 3.0f, 0.5f, 2u, 1u) + 1.0f) < 1e-6f && h.moving);
+    /* one frame under stop, then a jitter frame above it: dwell resets, still moving */
+    Guard_DeadbandHyst(&h, 1.0f, 3.0f, 0.5f, 2u, 1u);
+    Guard_DeadbandHyst(&h, 2.0f, 3.0f, 0.5f, 2u, 1u);
+    CHECK(h.moving && h.below == 0u);
+    /* sub-ticks between frames never change the state */
+    Guard_DeadbandHyst(&h, 0.0f, 3.0f, 0.5f, 2u, 0u);
+    Guard_DeadbandHyst(&h, 0.0f, 3.0f, 0.5f, 2u, 0u);
+    CHECK(h.moving && h.below == 0u);
+    /* two frames under stop: HOLD, output 0 */
+    Guard_DeadbandHyst(&h, 1.0f, 3.0f, 0.5f, 2u, 1u);
+    CHECK(Guard_DeadbandHyst(&h, -1.2f, 3.0f, 0.5f, 2u, 1u) == 0.0f && !h.moving);
+    /* db 0 = deadband off: plain error */
+    CHECK(Guard_DeadbandHyst(&h, 0.4f, 0.0f, 0.5f, 2u, 1u) == 0.4f && h.moving);
+    Guard_DeadbandHystReset(&h);
+    CHECK(!h.moving && h.below == 0u);
+}
+
 static void test_velocity_accel_limits(void)
 {
     const AxisLimits_t l = Guard_Limits(0, 4095, 300, 3000, 6000);
@@ -126,6 +152,7 @@ int main(void)
 {
     test_read_pos_reply();
     test_limits_and_deadband();
+    test_deadband_hysteresis();
     test_velocity_accel_limits();
     test_soft_limit_anti_windup();
     test_supervisor();
