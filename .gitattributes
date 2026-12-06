@@ -1,0 +1,7 @@
+# 언어 통계(GitHub linguist)에서 생성물 제외
+# 3D 뷰어 HTML은 생성기가 GLB 모델을 base64로 넣어 만든 파일이라 하나가 수 MB다.
+mechanical/**/*.html linguist-generated=true
+# 기구 데이터
+*.step  linguist-generated=true -diff
+*.stl   linguist-generated=true -diff
+docs/field_runs/** linguist-documentation=true

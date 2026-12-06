@@ -69,6 +69,7 @@ ssh -t <사용자>@rcwspi.local "curl -fsSL https://raw.githubusercontent.com/pg
 | `mech-v0.4`, `mech-v0.6.2` | 11/2, 11/12 | 상단 짐벌 초기 버전 |
 | `archive-before-cleanup` | 12/2 | **저장소 정리 직전.** 모든 기구 버전 폴더와 옛 폴더 구조(`rcws_stage1/`)가 그대로 있음 |
 | `mech-stage1-v0.9.2s-b`, `mech-stage2-v0.9`, `mech-integrated-v2.0` | 12/2 | 정리 후 현재 기구 3종 |
+| `mech-final-v1` | 12/6 | 최종 기구(통합 v2.0e): 크랭크 핀 이중 너트, 서보 요람 미는 나사, 플랫폼 케이블 구멍 확대 |
 
 ### 작업 규칙
 - 평소에는 `main` 하나에서 작업하고 커밋합니다.

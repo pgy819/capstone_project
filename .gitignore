@@ -23,3 +23,7 @@ tools/synth/
 # Pi runtime: detector model and analysis plots stay local
 rpi_tracker/models/*.hef
 tools/**/*.png
+# 로컬 전용: 팀원 코드 사본, AI 작업 산출물 임시 보관
+team_fw/
+hyunjinscode/
+Claude outputs/
