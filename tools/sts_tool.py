@@ -3,7 +3,7 @@
 sts_tool.py — Feetech STS3215 bus check without the vendor FD program (FE-URT-1 USB).
 
 Finds which servo IDs answer, reads their position / voltage / temperature, and changes an ID
-(written to EEPROM, survives power-off). Same protocol as stm32_fw/src/feetech_sts.c.
+(written to EEPROM, survives power-off). Same protocol as stm32_controller/src/feetech_sts.c.
 
 Wiring for this tool: FE-URT-1 USB -> PC (or Pi). Pull the STM32 D8 wire off the URT-1 first:
 two masters on one bus garble each other. Servo power on.
