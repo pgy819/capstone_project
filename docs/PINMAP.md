@@ -1,9 +1,9 @@
 # PINMAP — 전체 배선·핀 단일 소스 (Stage 1 + Stage 2)
 
-- 기준: `rcws_stage1/stm32_fw/src/main.c`, `feetech_sts.h`, `tools/pi/deploy.sh`, 팀 코드 `hyunjinscode`, Stage 2 레퍼런스 스크립트(2026-11-29)
+- 기준: `stm32_controller/src/main.c`, `feetech_sts.h`, `tools/pi/deploy.sh`, 팀 코드 `hyunjinscode`, Stage 2 레퍼런스 스크립트(2026-11-29)
 - **2026-12-03부터 팀원 배선과 분리한 "우리 배선 v1"(§0)이 기준이다.** 팀원 배선과 다른 점은 레이저 D2 → D7, D2 = 서보 응답선, 서보 보드 power를 AVDD 대신 3V3 세 가지다. 서보 보드는 **FE-URT-2**(USB Type-C, CH343, URT-1과 헤더 동일).
-- 새 핀을 쓰기 전에 이 표에 먼저 적는다. 코드 상수: STM32 `stm32_fw/include/stage2_pins.h`
-- **Stage 2는 STM32 단독(env `rcws5`, `stm32_fw/STAGE2_FW.md`)으로 돌린다. RPi 벤치는 쓰지 않는다** → §1·§3은 팀원 레퍼런스 스크립트 검토 기록, §2의 Stage 2 RPi 핀은 예비
+- 새 핀을 쓰기 전에 이 표에 먼저 적는다. 코드 상수: STM32 `stm32_controller/include/stage2_pins.h`
+- **Stage 2는 STM32 단독(env `rcws5`, `stm32_controller/STAGE2.md`)으로 돌린다. RPi 벤치는 쓰지 않는다** → §1·§3은 팀원 레퍼런스 스크립트 검토 기록, §2의 Stage 2 RPi 핀은 예비
 
 ## 0. 우리 배선 v1 (Stage 1 + Stage 2 공통, 한 배선으로 모든 빌드)
 
@@ -48,7 +48,7 @@
 | SCS(TTL) 포트 A | ID3 → ID4 → ID5 (하단부 다리 90°·210°·330°) |
 | SCS(TTL) 포트 B | ID2 Pan → ID1 Tilt |
 | 전원 단자 | SH-7550A 7.5 V / 5 A (STS3215 7.4 V급) |
-| USB | 서보 ID 설정 때만 노트북(`rcws_stage1/tools/sts_tool.py`). 이때는 STM32 D8선과 power(3V3)선을 뺌 |
+| USB | 서보 ID 설정 때만 노트북(`tools/sts_tool.py`). 이때는 STM32 D8선과 power(3V3)선을 뺌 |
 
 ### 0.4 팀원 배선과 다른 점
 

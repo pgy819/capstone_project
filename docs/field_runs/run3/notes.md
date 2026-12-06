@@ -4,7 +4,7 @@
 
 ## 배포
 - 코드: 태그 `stage1-v3.1-run2` (e71ec8c) + `preview-stack` 커밋(패치로 적용)
-- 도구: `rcws_stage1/tools/pi/deploy_run3.sh` — GitHub에서 태그를 받아 `~/run3`에 빌드, 시험, 실행 스크립트 `~/run3/go.sh` 생성
+- 도구: `tools/pi/deploy_run3.sh` — GitHub에서 태그를 받아 `~/run3`에 빌드, 시험, 실행 스크립트 `~/run3/go.sh` 생성
 - Pi 환경: hailort 4.23.0, hailo-all 5.1.1, libcamera-dev 0.7.2, HailoRT CMake 설정 `/usr/lib/cmake/HailoRT`
 - 빌드: libhailort.so.4.23.0, libcamera.so.0.7 연결 확인. 단위 시험 21/21 통과
 

@@ -1,0 +1,162 @@
+{
+ "static": [],
+ "touching_by_design_mm3": {
+  "lower_deck x fasteners_base": 200.7,
+  "lower_deck x fasteners_sa": 55.4,
+  "top_deck x fasteners_base": 35.2,
+  "top_deck x fasteners_sa": 17.6,
+  "driver_frame x fasteners_sa": 37.0,
+  "turntable x pan_horn": 1.4,
+  "arm_idle x tilt_cradle": 3.9,
+  "tilt_cradle x tilt_horn": 1.4,
+  "tilt_cradle x camera": 11.2,
+  "pan_servo x pan_horn": 127.1,
+  "pi5_stack x fasteners_base": 164.3,
+  "nucleo_f401re x fasteners_sa": 4.6,
+  "nucleo_f401re x keepout STM32 jumper plugs": 5913.1,
+  "pan_horn x fasteners_pan": 113.0,
+  "tilt_servo x tilt_horn": 127.1,
+  "camera x fasteners_tilt": 12.6,
+  "fasteners_sa x keepout STM32 jumper plugs": 5.4
+ },
+ "laser_max_r_mm": 31.3,
+ "pan_overlap_max_mm3": 0.0,
+ "pan_sweep_r_below_driver_top_mm": 58.4,
+ "driver_min_r_mm": 62.8,
+ "pan_cable_free_deg": [
+  -130,
+  130
+ ],
+ "pan_soft_limit_deg": 125.0,
+ "cable_vs_fixed_mm3": 0.0,
+ "tilt_overlap_max_mm3": -0.0,
+ "tilt_overlap_by_deg": {},
+ "tilt_free_deg": [
+  -90,
+  90
+ ],
+ "laser_fov_blocked": 0.0,
+ "laser_axis_over_camera_axis_mm": 24.4,
+ "arm_window_mm": [
+  11.0,
+  6.0
+ ],
+ "plate_notch_mm": [
+  11.0,
+  3.5
+ ],
+ "hub_gap_mm": 5.0,
+ "plug_mm": [
+  10.0,
+  4.5,
+  6.5
+ ],
+ "cable_mm": {
+  "camera FPC": 162,
+  "Pan->Tilt servo bus": 205,
+  "driver->Pan servo bus": 219,
+  "STM32<->driver UART": 79,
+  "STM32<->Pi UART": 105,
+  "STM32 USB (ST-LINK)": 190
+ },
+ "fpc_budget_mm": 250.0,
+ "fov_self": {
+  "-30": 0.1825,
+  "0": 0.0,
+  "30": 0.0
+ },
+ "fov_base": {
+  "0,-30": 0.0921,
+  "0,0": 0.0,
+  "90,-30": 0.1752,
+  "90,0": 0.0,
+  "180,-30": 0.2638,
+  "180,0": 0.0199
+ },
+ "heights_mm": {
+  "desk_to_top_deck_top": 63.2,
+  "desk_to_tilt_axis": 134.7,
+  "H_TILT_over_deck": 71.5,
+  "DISC_Z0": 14.5,
+  "BASE_GAP": 55.0
+ },
+ "footprint_mm": [
+  150.0,
+  186.0
+ ],
+ "stm32_plugs_top_to_top_deck_underside_mm": null,
+ "screws": {
+  "M3 x 12": "cage 4 (ear 7 + deck 5), lap joints 4 (+nut), arms 4 (+nut), Nucleo 3 = 15",
+  "M3 x 8": "driver frame -> top deck 2",
+  "M3 nut": "lap joints 4, arms 4 = 8",
+  "M2.5 x 8": "Pi 4, FE-URT-1 4 = 8",
+  "M2 x 6": "camera 4 (mount G, + M2 nuts 4)",
+  "horn screws": "servo accessory screws, unchanged (Pan 4, Tilt 2)"
+ },
+ "chamfers": {
+  "lower_deck": [
+   0,
+   0
+  ],
+  "top_deck": [
+   0,
+   0
+  ],
+  "pan_cage": [
+   4,
+   0
+  ],
+  "driver_frame": [
+   2,
+   0
+  ],
+  "turntable_skipped": [
+   [
+    5.5,
+    5.5,
+    6.5
+   ],
+   [
+    5.5,
+    -5.5,
+    6.5
+   ],
+   [
+    -5.5,
+    5.5,
+    6.5
+   ],
+   [
+    -5.5,
+    -5.5,
+    6.5
+   ]
+  ],
+  "turntable": [
+   0,
+   4
+  ],
+  "arm_servo": [
+   2,
+   0
+  ],
+  "arm_idle": [
+   2,
+   0
+  ],
+  "tilt_cradle": [
+   0,
+   0
+  ]
+ },
+ "volumes_cm3": {
+  "lower_deck": 92.2,
+  "top_deck": 69.6,
+  "pan_cage": 19.7,
+  "driver_frame": 4.4,
+  "turntable": 18.6,
+  "arm_servo": 17.8,
+  "arm_idle": 13.7,
+  "tilt_cradle": 7.3
+ }
+}
