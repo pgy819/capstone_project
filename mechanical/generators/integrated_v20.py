@@ -170,7 +170,7 @@ S.cradle_leg, S.strap_holes, S.bar_leg = cradle_leg, strap_holes, bar_leg
 S.SV_CLR = CL_BACK            # lid servo-cable hole follows the back face
 
 I.VER = "i20"
-I.PKG = os.path.join(os.path.dirname(HERE), "release", "integrated")
+I.PKG = os.path.join(os.path.dirname(HERE), "release", "full_5axis")
 
 FIN_OUT, FIN_TOP_OUT = 13.0, 6.0      # fin reach past the corner arc at the bottom / top
 FIN_ARC = (22.0, 68.0)                # arc span (deg, from the x axis) the fin covers on each corner

@@ -2,8 +2,8 @@
 
 받침판을 손으로 기울여도 STS3215 세 개가 플랫폼을 수평으로 되돌립니다. 그래서 위에 고정한 상단부 2축 짐벌(v0.9.2-S 플랜 B)이 평평하게 유지됩니다. 수평 센서는 플랫폼 아래의 BNO085(TS2129Y-BNO085 / GY-BNO08X)입니다.
 
-- 생성: `cd mechanical/src && python s2_kin.py && python stage2.py` → `mechanical/release/stage2_platform/` (Stage 1 짐벌 묶음 `release/stage1_gimbal/`이 먼저 있어야 함)
-- 뷰어: `python publish_s2v09.py` → `mechanical/viewer/stage2_viewer_s2v09.html` (받침판 기울임 슬라이더로 역기구학이 움직임). 만들어 둔 것: `release/stage2_platform/03_DOCS/stage2_viewer_s2v09.html`
+- 생성: `cd mechanical/generators && python s2_kin.py && python stage2.py` → `mechanical/release/stage2_lower_3axis/` (Stage 1 짐벌 묶음 `release/stage1_upper_2axis/`이 먼저 있어야 함)
+- 뷰어: `python publish_s2v09.py` → `mechanical/viewer/stage2_viewer_s2v09.html` (받침판 기울임 슬라이더로 역기구학이 움직임). 만들어 둔 것: `release/stage2_lower_3axis/03_DOCS/stage2_viewer_s2v09.html`
 
 ## v0.8e 변경 (11/28) — 핀 슬리브 돌림 방지 (크랭크 바닥면에 홈 없이)
 
@@ -255,7 +255,7 @@ v0.4의 강철 심은 넣기 어려워서 뺐습니다. 대신 크기를 바꿨�
 
 ## 검사
 
-`release/stage2_platform/03_DOCS/checks_s2v09.json`
+`release/stage2_lower_3axis/03_DOCS/checks_s2v09.json`
 
 - 검사 자세: 중립, 높이 ±3 mm, 기울기 10°·15°·20° × 30° 간격 12방향.
 - 서로 움직이는 부품 쌍(크랭크·슬리브·핀·로드 ↔ 나머지 전부, 받침 ↔ 플랫폼·센서 받침·보드·상단부 하부)의 메시 교차 부피를 계산했습니다.

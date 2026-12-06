@@ -6,9 +6,9 @@
 
 | 구성 | 버전 | 상태 | 출력 묶음 | 설명서 |
 |---|---|---|---|---|
-| Stage 1 상단 2축 짐벌 | **v0.9.2-S 플랜 B** (하판 ㄴ자 날개에 STM32, 레이저 받침, 카메라 M2 × 4) | 제작 완료, 미세 치수 조정 중 | `release/stage1_gimbal/` | [docs/STAGE1_GIMBAL_PLAN_B.md](docs/STAGE1_GIMBAL_PLAN_B.md) |
-| Stage 2 하단 3축 수평 유지 (3-RRS) | **v0.9** (열린 서보 요람, 받침판 168 mm) | 제작 완료, 미세 치수 조정 중 | `release/stage2_platform/` | [docs/STAGE2_PLATFORM.md](docs/STAGE2_PLATFORM.md) |
-| Stage 1 + 2 통합 하우징 | **v2.0** (164 mm 하우징, Nucleo 앞벽 세움, 꾸밈 D01~D04) | 설계 완료 | `release/integrated/` | [docs/INTEGRATED.md](docs/INTEGRATED.md) |
+| Stage 1 상단 2축 짐벌 | **v0.9.2-S 플랜 B** (하판 ㄴ자 날개에 STM32, 레이저 받침, 카메라 M2 × 4) | 제작 완료, 미세 치수 조정 중 | `release/stage1_upper_2axis/` | [docs/STAGE1_GIMBAL_PLAN_B.md](docs/STAGE1_GIMBAL_PLAN_B.md) |
+| Stage 2 하단 3축 수평 유지 (3-RRS) | **v0.9** (열린 서보 요람, 받침판 168 mm) | 제작 완료, 미세 치수 조정 중 | `release/stage2_lower_3axis/` | [docs/STAGE2_PLATFORM.md](docs/STAGE2_PLATFORM.md) |
+| Stage 1 + 2 통합 하우징 | **v2.0** (164 mm 하우징, Nucleo 앞벽 세움, 꾸밈 D01~D04) | 설계 완료 | `release/full_5axis/` | [docs/INTEGRATED.md](docs/INTEGRATED.md) |
 
 공통 출력·조립 요령(혼 게이지, 나사 안내 구멍 쿠폰)은 [docs/PRINT_GUIDE.md](docs/PRINT_GUIDE.md)에 있습니다.
 
@@ -16,13 +16,16 @@
 
 ```
 mechanical/
-├── src/                 생성기 (서로 import하므로 한 폴더에 둠)
+├── generators/          생성기 (서로 import하므로 한 폴더에 둠)
 ├── release/             현재 버전의 출력 묶음 (01_CATIA STEP, 02_PRINT STL + print_list.csv, 03_DOCS 검사 결과·3D 뷰어)
+│   ├── stage1_upper_2axis/   Stage 1 상단 2축(Pan/Tilt) 짐벌
+│   ├── stage2_lower_3axis/   Stage 2 하단 3축(3-RRS) 수평 유지 플랫폼
+│   └── full_5axis/           Stage 1 + 2 통합 5축 최종 기구 (하우징 포함)
 ├── docs/                구성별 설명서 (버전별 변경 이유 포함)
 └── viewer/              3D 뷰어 HTML 템플릿
 ```
 
-| `src/` 파일 | 역할 |
+| `generators/` 파일 | 역할 |
 |---|---|
 | `gimbal_v03.py` | 짐벌 기본 형상·치수 라이브러리 (서보·혼·카메라·Pi 치수, 공통 도형 함수). 이름의 v03은 처음 만든 버전이고, 지금도 계속 갱신됨 |
 | `gimbal_print.py`, `explore_v03.py` | 출력용 분할·공차, 설계공간 탐색에서 확정된 변수 (위 라이브러리가 사용) |
@@ -37,10 +40,10 @@ mechanical/
 ```bash
 pip install -r requirements.txt
 cd src
-V092S_MODE=L python gimbal_v092s.py      # 1) release/stage1_gimbal/        (Windows PowerShell: $env:V092S_MODE="L"; python gimbal_v092s.py)
+V092S_MODE=L python gimbal_v092s.py      # 1) release/stage1_upper_2axis/        (Windows PowerShell: $env:V092S_MODE="L"; python gimbal_v092s.py)
 python s2_kin.py                         # 2) s2_kin.json (역기구학 치수가 바뀌었을 때만)
-python stage2.py                         # 3) release/stage2_platform/     (1이 먼저 있어야 함)
-python integrated_v20.py                 # 4) release/integrated/
+python stage2.py                         # 3) release/stage2_lower_3axis/     (1이 먼저 있어야 함)
+python integrated_v20.py                 # 4) release/full_5axis/
 python publish_s2v09.py                  #    뷰어 (선택)
 ```
 

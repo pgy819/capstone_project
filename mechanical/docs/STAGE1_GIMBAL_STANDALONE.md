@@ -2,7 +2,7 @@
 
 v0.9.2(원안)를 그대로 두고, 하단부(Stage 2) 없이 혼자 서서 전자 부품까지 싣도록 바꾼 별도 버전입니다. 원안 패키지(`gimbal_v092_package`)는 바뀌지 않습니다.
 
-생성: `cd mechanical/src && python gimbal_v092s.py` → `mechanical/release/stage1_gimbal_top/` (+ zip, 제작하지 않은 본안이라 저장소에는 넣지 않음), 뷰어: `python publish_v092s.py`
+생성: `cd mechanical/generators && python gimbal_v092s.py` → `mechanical/release/stage1_upper_2axis_top/` (+ zip, 제작하지 않은 본안이라 저장소에는 넣지 않음), 뷰어: `python publish_v092s.py`
 
 ![앞](03_DOCS/img/sa_front.png)
 

@@ -31,8 +31,8 @@ Laser (user, 11-30): an HW-493 laser module (PCB 19 x 15, d6 brass head along th
     laser's yaw can be trimmed (+-5 deg); side guides for the PCB; 2 cable-tie slots (tie around the head + board);
     tie channels under the base. Laser axis parallel to the camera axis, 27 mm above it.
 
-Run: V092S_MODE=L python gimbal_v092s.py  -> ../release/stage1_gimbal/ (plan B, the built one; + .zip)
-     python gimbal_v092s.py               -> ../release/stage1_gimbal_top/ (STM32 under the top deck, not built)"""
+Run: V092S_MODE=L python gimbal_v092s.py  -> ../release/stage1_upper_2axis/ (plan B, the built one; + .zip)
+     python gimbal_v092s.py               -> ../release/stage1_upper_2axis_top/ (STM32 under the top deck, not built)"""
 import csv
 import json
 import math
@@ -52,7 +52,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MODE = os.environ.get("V092S_MODE", "top")   # "top": STM32 upside down under the top deck (main), "L": plan B, on an L lobe
 assert MODE in ("top", "L")
 VER = "v092s" if MODE == "top" else "v092sb"
-PKG = os.path.join(os.path.dirname(HERE), "release", "stage1_gimbal" if MODE == "L" else "stage1_gimbal_top")
+PKG = os.path.join(os.path.dirname(HERE), "release", "stage1_upper_2axis" if MODE == "L" else "stage1_upper_2axis_top")
 BED = (220.0, 220.0, 200.0)
 DOC = "STAGE1_GIMBAL_STANDALONE.md" if MODE == "top" else "STAGE1_GIMBAL_PLAN_B.md"
 

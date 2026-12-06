@@ -55,7 +55,7 @@ import stage2 as S                      # noqa: E402
 from stage2 import G, g, kin, box, cyl_z, to_leg  # noqa: E402
 
 VER = "i14"
-PKG = os.path.join(os.path.dirname(HERE), "release", "integrated")   # integrated_v20.py builds the current version into it
+PKG = os.path.join(os.path.dirname(HERE), "release", "full_5axis")   # integrated_v20.py builds the current version into it
 
 # ----------------------------------------------------------------------------- housing
 HX, HY = 82.0, 82.0                     # v2.0 (user, 12-02): 204 x 210 did not fit the printer -> 164 x 164

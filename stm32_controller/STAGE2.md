@@ -104,7 +104,7 @@ VS Code에서는 PlatformIO 사이드바 `rcws5 → General → Upload / Monitor
 - 높이(heave) 제어: 범위가 ±3 mm이고 IMU만으로는 높이를 잴 수 없어서 하지 않기로 했다(2026-11-30).
 
 ## 시험
-- 호스트: `cd host_test && cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c ../src/bno085.c -lm -o test_stage2 && ./test_stage2`
+- 호스트: `cd tests && cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c ../src/bno085.c -lm -o test_stage2 && ./test_stage2`
   - IK: `s2_golden.h`(183자세) 대비 최대 0.00002°
   - 장착 보정: 무작위 50회 복원
   - 폐루프: 8°/−5° 계단 → 잔여 0.14°(데드밴드)

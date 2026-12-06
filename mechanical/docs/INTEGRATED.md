@@ -77,14 +77,14 @@
 | D04 모서리 핀 | 4 | 빨강 | 하우징 둥근 모서리 | 각진 날개(높이 74 mm, 아래 13 mm·위 6 mm 돌출). 모서리 곡면만 덮어 구멍·손잡이와 겹치지 않음 | 바닥면이 바닥 |
 
 - **붙이기:** 순간접착제 또는 양면테이프. 스코프는 레이저를 케이블 타이로 먼저 묶은 뒤 위에 씌워 붙입니다(타이가 바닥 홈으로 지나감).
-- **기능 검사 (v2.0, `release/integrated/03_DOCS/checks_i20.json` + `src/deco_v20.py`):**
+- **기능 검사 (v2.0, `release/full_5axis/03_DOCS/checks_i20.json` + `generators/deco_v20.py`):**
   - 꾸밈 때문에 가려지는 카메라 화각 **0 %**(102° × 67°), 레이저 빔 열림
   - Tilt ±90°(5° 간격) 회전 중 팔·턴테이블·Tilt 서보와 간섭 0건 (꾸밈은 모두 |y| ≤ 15.8, 팔은 17부터)
   - Pan ±130° 회전 중 플랫폼·BNO085·고정링과 간섭 0건
   - 하단부 ±20° 기울기·높이 ±3 mm 전 자세에서 간섭 0건, 카메라 FPC 경로 248~265 mm 그대로
   - Tilt에 실리는 꾸밈 약 6 g, 축 기준 모멘트 약 0.0001 N·m(기존 하중 0.024 N·m의 1 % 미만) → 제어 게인 그대로
 - **색 맞추기(선택):** 뷰어의 진회색 몸체는 기존 부품을 어두운 색으로 다시 출력했을 때의 모습입니다. 기능상 다시 출력할 필요는 없습니다.
-- 생성: `cd mechanical/src && python integrated_v20.py` → `mechanical/release/integrated/` (+ zip). 꾸밈 모양은 `src/deco_v20.py`. 뷰어: `python publish_i20.py`.
+- 생성: `cd mechanical/generators && python integrated_v20.py` → `mechanical/release/full_5axis/` (+ zip). 꾸밈 모양은 `generators/deco_v20.py`. 뷰어: `python publish_i20.py`.
 
 
 ## v1.4 추가 (11/28) — Stage 2 v0.8e 핀 슬리브 돌림 방지 반영

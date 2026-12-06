@@ -2,7 +2,7 @@
 
 v0.9.2-S 단독형(본안: STM32를 Pi 위 상판 밑면에 거꾸로)의 대안입니다. **STM32 자리만 다르고** 나머지는 같습니다: FE-URT-1 받침틀, 드라이버 → Pan → Tilt 버스 경로(틈 5 mm, 팔 창, 받침판 뒤 홈), 가진 나사만 사용. 상판-하판 간격은 원안대로 55 mm입니다.
 
-생성: `cd mechanical/src && V092S_MODE=L python gimbal_v092s.py` → `mechanical/release/stage1_gimbal/` (+ zip), 뷰어: `V092S_MODE=L python publish_v092s.py`
+생성: `cd mechanical/generators && V092S_MODE=L python gimbal_v092s.py` → `mechanical/release/stage1_upper_2axis/` (+ zip), 뷰어: `V092S_MODE=L python publish_v092s.py`
 
 ![앞](03_DOCS/img/sa_front.png)
 

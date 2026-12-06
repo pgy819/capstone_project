@@ -30,7 +30,7 @@ pio device monitor -e rcws5        # ST-LINK VCP 콘솔 115200: help
 | `src/stage2_kin.c` | 2 | 역기구학, IMU 장착 보정, 수평 유지 제어기 (HAL 없음) |
 | `src/bno085.c` | 2 | BNO085 IMU (SH-2/SHTP over I2C, 자동 복구) |
 | `src/sysid.c` | 시험 | 서보 시스템 식별 모드 |
-| `host_test/` | 시험 | PC에서 도는 C 시험: `test_guard.c`, `test_link.c`, `test_stage2.c` (명령은 각 파일 첫 줄) |
+| `tests/` | 시험 | PC에서 도는 C 시험: `test_guard.c`, `test_link.c`, `test_stage2.c` (명령은 각 파일 첫 줄) |
 | `scripts/` | 빌드 | FPU 링크 옵션, PlatformIO 작업 `S2 autotune` / `S2 record 30 s` |
 
 ## 문서
@@ -42,7 +42,7 @@ pio device monitor -e rcws5        # ST-LINK VCP 콘솔 115200: help
 ## 시험
 
 ```bash
-cd host_test
+cd tests
 cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_guard.c  ../src/servo_guard.c ../src/feetech_sts.c -lm -o test_guard  && ./test_guard
 cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_link.c   ../src/link_proto.c ../src/protocol.c -o test_link && ./test_link
 cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c ../src/bno085.c -lm -o test_stage2 && ./test_stage2

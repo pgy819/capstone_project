@@ -90,7 +90,7 @@ Layout (base frame: origin at the base plate top centre, z up; legs at BETA = 90
   plan B      the v0.9.2-S plan B gimbal unchanged except 4 screw holes + 1 cable hole in its lower deck
 
 Only the user's screws: M3 x 12 / 16 (+ M3 nuts), M2.5 x 8.
-Run: python stage2.py  -> ../release/stage2_platform/ (+ .zip). Needs ../release/stage1_gimbal/ (V092S_MODE=L python gimbal_v092s.py) first
+Run: python stage2.py  -> ../release/stage2_lower_3axis/ (+ .zip). Needs ../release/stage1_upper_2axis/ (V092S_MODE=L python gimbal_v092s.py) first
 """
 import csv
 import json
@@ -112,8 +112,8 @@ import s2_kin as kin            # noqa: E402
 
 G = kin.Geo()
 VER = "s2v09"
-PKG = os.path.join(MECH, "release", "stage2_platform")
-PLANB = os.path.join(MECH, "release", "stage1_gimbal", "01_CATIA")
+PKG = os.path.join(MECH, "release", "stage2_lower_3axis")
+PLANB = os.path.join(MECH, "release", "stage1_upper_2axis", "01_CATIA")
 BED = (220.0, 220.0, 200.0)
 
 box, cyl_y, cyl_z = g.box, g.cyl_y, g.cyl_z

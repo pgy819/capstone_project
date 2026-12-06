@@ -1,4 +1,4 @@
-/* Generated from mechanical/src/s2_kin.py (Stage 2 v0.8 kinematics, unchanged since v0.1) pose(): roll, pitch [rad], dz [mm], alpha3..5 [rad], yaw [rad] */
+/* Generated from mechanical/generators/s2_kin.py (Stage 2 v0.8 kinematics, unchanged since v0.1) pose(): roll, pitch [rad], dz [mm], alpha3..5 [rad], yaw [rad] */
 static const double k_golden[][7] = {
     {0, 0, -3, -0.085815626257, -0.085815626257, -0.085815626257, 2.32873671321e-24},
     {0.0698131700798, 0, -3, 0.0538349515408, -0.178268341894, -0.133923111857, 0.000221249353843},

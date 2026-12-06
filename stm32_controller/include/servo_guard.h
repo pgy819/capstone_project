@@ -15,7 +15,7 @@
  *    ESTOP      B1 pressed (latched until reset) or software ESTOP  -> torque off, nothing else
  *               (a software ESTOP can be released: Guard_ClearEstop -> TORQUE_OFF -> RAMP)
  *
- * Pure C, no HAL: build with -DRCWS_HOST_TEST for the host tests (host_test/test_guard.c).
+ * Pure C, no HAL: build with -DRCWS_HOST_TEST for the host tests (tests/test_guard.c).
  */
 #ifndef SERVO_GUARD_H
 #define SERVO_GUARD_H

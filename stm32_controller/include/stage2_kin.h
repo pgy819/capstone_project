@@ -2,7 +2,7 @@
  * stage2_kin.h — Stage 2 (3-RRS levelling platform) math: inverse kinematics, IMU mount, leveller.
  *
  * Pure C, float, no HAL, no dynamic memory: runs inside TIM2_IRQHandler (500 Hz) and builds on the
- * host with -DRCWS_HOST_TEST (host_test/test_stage2.c, golden values from s2_kin.py).
+ * host with -DRCWS_HOST_TEST (tests/test_stage2.c, golden values from s2_kin.py).
  *
  * Mechanism v0.8e (claude/STAGE2_MECH.md, s2_kin.Geo, unchanged since v0.1), mm / rad:
  *   base origin = base plate top centre, z up; leg i at azimuth 90 + 120 i deg (ID 3, 4, 5)

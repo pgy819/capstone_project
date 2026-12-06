@@ -1,15 +1,15 @@
 __pycache__/
 *.gcode
 *.glb
-# generator scratch output (src/)
-src/out*/
-src/print_v0*/
-src/viewer_meshes*/
-src/*.log
+# generator scratch output (generators/)
+generators/out*/
+generators/print_v0*/
+generators/viewer_meshes*/
+generators/*.log
 explore_v03.json
 recheck_v03.json
 # generated viewers (the current ones are copied into release/*/03_DOCS)
 viewer/*_viewer*.html
 # release/: only the current print sets are committed; zips and the unbuilt variant stay local
 release/*.zip
-release/stage1_gimbal_top/
+release/stage1_upper_2axis_top/

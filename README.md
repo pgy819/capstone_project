@@ -26,7 +26,7 @@ capstone_project/
 ├── stm32_controller/   STM32 펌웨어 하나에 Stage 1 구동 + Stage 2 수평 유지 (PlatformIO, env로 선택)
 ├── tools/              Python 도구: Pi 배포(pi/), 로그 분석, 서보 식별 캡처, Stage 2 자동 튜닝
 ├── matlab/             서보 식별, 추적 루프 설계, 지연 vs 오차 시뮬레이션
-├── mechanical/         기구 생성기(src/)와 현재 출력 묶음(release/)
+├── mechanical/         기구 생성기(generators/)와 현재 출력 묶음(release/)
 └── docs/
     ├── PINMAP.md       전체 배선·핀 (여기 한 곳에만 적음)
     ├── SYSID_FIELD.md  서보 식별 실측 절차

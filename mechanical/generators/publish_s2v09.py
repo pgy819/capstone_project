@@ -24,7 +24,7 @@ for name in meta:
     scene.add_geometry(m, node_name=name, geom_name=name)
 glb = os.path.join(tempfile.mkdtemp(), "s2.glb")
 scene.export(glb)
-res = json.load(open(os.path.join(os.path.dirname(HERE), "release", "stage2_platform", "03_DOCS", "checks_s2v09.json")))
+res = json.load(open(os.path.join(os.path.dirname(HERE), "release", "stage2_lower_3axis", "03_DOCS", "checks_s2v09.json")))
 tpl = open(os.path.join(VIEW, "template_s2v09.html"), encoding="utf-8").read()
 html = (tpl.replace("__GLB__", base64.b64encode(open(glb, "rb").read()).decode())
         .replace("__GEO__", json.dumps(asdict(kin.Geo())))

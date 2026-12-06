@@ -196,7 +196,7 @@ python3 tools/rcws_log.py run.rlog       # 조준 출력 점유율·HOLD 이유,
 시나리오: `sine parallel cross merge pillar longocc exit dark clutter`. 화면에는 트랙 ID·상태·우선순위, 잠금(자홍 이중 박스), 지정 표적(`*`), 나간 방향 화살표, 셋째 줄에 조준 출력과 HOLD 이유·화질 플래그가 나온다.
 
 ### 시험 결과 (개발 PC, 합성 장면)
-`./build/rcws_tests` 35개(기존 21 + 시나리오·보드·게이트 14) 모두 통과. STM32 감시기는 `stm32_controller/host_test/test_guard.c`(호스트 C 시험).
+`./build/rcws_tests` 35개(기존 21 + 시나리오·보드·게이트 14) 모두 통과. STM32 감시기는 `stm32_controller/tests/test_guard.c`(호스트 C 시험).
 
 시드 10개 반복(`RCWS_SWEEP=10 ./build/rcws_tests`, 장면 배경·검출 잡음·누락·오검출이 매번 다름):
 

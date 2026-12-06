@@ -1,7 +1,7 @@
 /*
  * Host tests for Stage 2 math (stage2_kin.c) and the generic STS builders/parser.
  *   cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c ../src/bno085.c -lm -o test_stage2 && ./test_stage2
- * Golden IK values: s2_golden.h, generated from mechanical/src/s2_kin.py (Stage 2 v0.8 kinematics, unchanged since v0.1) (scipy fsolve).
+ * Golden IK values: s2_golden.h, generated from mechanical/generators/s2_kin.py (Stage 2 v0.8 kinematics, unchanged since v0.1) (scipy fsolve).
  */
 #include <math.h>
 #include <stdio.h>
