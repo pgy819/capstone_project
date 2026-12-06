@@ -358,6 +358,9 @@ def imu_frame(shape):
     return shape.rotate((0, 0, 0), (0, 0, 1), IMU_ANG - 90.0)
 
 
+CABLE_SLOT_DX, CABLE_SLOT_W = 10.0, 26.0
+
+
 def platform_i():
     """P01: Stage 2 platform, plan B interface removed, pan-deck features added (in the gimbal frame, turned)."""
     p = cyl_z(46.0, *S.PT_Z)
@@ -372,7 +375,11 @@ def platform_i():
     # pan servo opening, cage pilots, FPC + bus riser slot (same as the Stage 1 top deck, axial routing)
     c = 0.4
     cut = box(-g.SV_SHAFT_FROM_END - c, g.SV_L - g.SV_SHAFT_FROM_END + c, -g.SV_W / 2 - c, g.SV_W / 2 + c, -10, 10)
-    cut = cut.union(box(-g.AX_RISE_X - 2.8, -g.AX_RISE_X + 1.0, -g.FPC_W / 2 - 1, g.FPC_W / 2 + 1, -10, 10))
+    # v2.0e (user, 12-06): cable passage widened - FPC + Pan/Tilt bus plugs + BNO085 6 wires + laser pass together.
+    # 3.8 x 18 -> CABLE_SLOT_DX x CABLE_SLOT_W (grows outward, away from the cage wall; ends rounded)
+    xa, xb = -g.AX_RISE_X + 1.0 - CABLE_SLOT_DX, -g.AX_RISE_X + 1.0
+    cs = box(xa, xb, -CABLE_SLOT_W / 2, CABLE_SLOT_W / 2, -10, 10).edges("|Z").fillet(3.0)
+    cut = cut.union(cs)
     for sx, sy in g.CAGE_BOLTS:
         cut = cut.union(cyl_z(g.PILOT_R, -10, 10, sx, sy))
     p = p.cut(gim(cut.translate((0, 0, -5))))
