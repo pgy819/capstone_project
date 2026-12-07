@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <vector>
 #include <iostream>
 #include <libcamera/libcamera.h>
 #include <map>
@@ -103,11 +104,25 @@ class LibcameraSource final : public IFrameSource {
 
   bool grab(Frame* f, int timeout_ms) override {
     Request* r = nullptr;
+    std::vector<Request*> stale;
     {
       std::unique_lock<std::mutex> lk(mu_);
       if (!cv_.wait_for(lk, std::chrono::milliseconds(timeout_ms), [&] { return !done_.empty(); })) return false;
+      // Always the NEWEST frame. Field 2026-12-08: with a close phone (big box) one frame took
+      // 20-40 ms to process, longer than the 8.3 ms frame period, so every frame waited behind the
+      // older ones in this queue: 150-300 ms of extra delay, the loop lost its phase margin and the
+      // gimbal swung. Older completed frames go straight back to the camera (they count as dropped).
+      while (done_.size() > 1) {
+        stale.push_back(done_.front());
+        done_.pop_front();
+      }
       r = done_.front();
       done_.pop_front();
+    }
+    for (Request* o : stale) {
+      if (o->status() == Request::RequestCancelled || !started_) continue;
+      o->reuse(Request::ReuseBuffers);
+      cam_->queueRequest(o);
     }
     if (r->status() == Request::RequestCancelled) return false;
     FrameBuffer* mb = r->findBuffer(main_);
