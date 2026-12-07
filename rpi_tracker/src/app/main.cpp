@@ -59,7 +59,9 @@ struct Args {
   double link_lead_ms = 0;             // extra prediction of the sent aim beyond the processing time (web: live)
   // STM32 loop gains (web: live). K = loop speed [1/s] (63 % of a step in 1/K s); d = KD / KP.
   // First field gains were K 2.35 /s (0.43 s) - too slow (2026-12-03).
-  double k_pan = 2.8, k_tilt = 3.0, d_ratio = 3.0;   // field 2026-12-04: K 2.5-3 / 3 felt right; D 6 amplified box jitter
+  // field tuning 2026-12-07 (monitor target, 20 deg/s stop-go): K 6 keeps overshoot <= 0.3 deg with
+  // settling <= 0.2 s on both axes; K 8 doubles the overshoot. Lag while moving ~ 1/K (175-185 ms).
+  double k_pan = 6.0, k_tilt = 6.0, d_ratio = 3.0;   // D 6 amplified box jitter on close objects
   // deadband per axis [deg]: no correction inside (stops hunting at rest). 1 v1 px = 0.0467 deg.
   double db_pan_deg = 0.3, db_tilt_deg = 0.3;
   // hold zone that grows with the target: no correction while the target centre is within this
@@ -245,7 +247,7 @@ int main(int argc, char** argv) {
   HoldHyst hold_pan, hold_tilt;
   // delay compensation / identification state
   const GimbalSigns gsign;
-  double comp_lag[2] = {0.03, 0.03};    // goal -> image lag per axis [s] (RelayTune)
+  double comp_lag[2] = {0.045, 0.050};  // goal -> image lag per axis [s] (RelayTune; 12-07 measured 45 / 50 ms)
   constexpr double kUartS = 0.003;      // Pi write -> STM32 frame (16-32 B at 115200 + DMA poll)
   RelayCfg relay_cfg;
   RelayTune tune(relay_cfg);
@@ -524,7 +526,9 @@ int main(int argc, char** argv) {
       }
 
       // ---- self-motion compensation + feed-forward (Smith-type, needs the STATUS goal history)
-      if (tune_axis < 0 && args.comp && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
+      // feed-forward works on its own (comp off: the camera error is sent as is, only the target rate
+      // is added); the gimbal signs it needs were confirmed by 20+ Auto-tune runs on 12-07 (scale > 0)
+      if (tune_axis < 0 && (args.comp || args.ff > 0) && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
         const EstState es = per.estimate(fr.view.t_sof_ns);
         const int64_t t_arr = t_now + int64_t(kUartS * 1e9);
         double gp[2], gr[2], ga[2], dummy, cps[2], dcps;
@@ -551,10 +555,10 @@ int main(int argc, char** argv) {
             ci.ff = predict ? 0.0 : args.ff;
             CompOut co = compute_comp(ci);
             if (std::abs(co.v_target) < 1.0 * M_PI / 180) co.rate = 0;   // still target: no drift from rate noise
-            *e_out[i] = int16_t(std::clamp(std::lround(co.err * kCountsPerRad * LINK_ERR_SCALE), -16L * 700, 16L * 700));
+            if (args.comp) *e_out[i] = int16_t(std::clamp(std::lround(co.err * kCountsPerRad * LINK_ERR_SCALE), -16L * 700, 16L * 700));
             *r_out[i] = int16_t(std::clamp(std::lround(co.rate * kCountsPerRad), -3400L, 3400L));
           }
-          la_tx.flags = uint8_t(la_tx.flags | LINK_F_SELF_COMP | (args.ff > 0 ? LINK_F_RATE_FF : 0));
+          la_tx.flags = uint8_t(la_tx.flags | (args.comp ? LINK_F_SELF_COMP : 0) | (args.ff > 0 ? LINK_F_RATE_FF : 0));
         }
       }
       // size-proportional hold zone (close objects) with start/stop hysteresis, same rule as the

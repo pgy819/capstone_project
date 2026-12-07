@@ -50,10 +50,11 @@
 /* ------------------------------------------------------------------------- */
 /* Defaults until the Pi sends a GAIN frame (web tuning, link_proto.h). Loop speed K = 941.5 * KP [1/s]:
    the first field gains 0.0025 gave K = 2.35/s (63 % of a step in 0.43 s) - far too slow (2026-12-03).
-   K 4.7/s ran past a target that stopped; the field choice is K 2.5-3 (2026-12-04) -> default 2.8/s.
-   The web sets the rest live. Clamped: KP <= 0.03 (K 28/s), KD <= 0.3. */
-#define KP_DEFAULT      0.003f
-#define KD_DEFAULT      0.009f
+   Field tuning 2026-12-07 (monitor target, after the stale-error fix): K 6/s on both axes keeps the
+   overshoot after a stop <= 0.3 deg and settles in <= 0.2 s; K 8 doubles the overshoot.
+   The Pi sends its own gains once a second; these are only the boot values. Clamped: KP <= 0.03, KD <= 0.3. */
+#define KP_DEFAULT      0.0064f   /* K = 941.5 * KP = 6.0 /s */
+#define KD_DEFAULT      0.019f    /* D = 3 x KP */
 #define KP_MAX          0.03f
 #define KD_MAX          0.3f
 
