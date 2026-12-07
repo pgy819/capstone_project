@@ -437,6 +437,7 @@ function connect() {
     setTimeout(connect, 1500);
   };
   ws.onmessage = (ev) => {
+    lastMsg = performance.now();
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     if (m.type === "status") onStatus(m);
     else if (m.type === "event") {
@@ -451,6 +452,20 @@ function connect() {
     else if (m.type === "answered") {}
   };
 }
+// Stale-link watchdog: a phone hotspot can leave the socket half-open (no close event), so the page
+// kept showing "Connected" while nothing went in or out (field 2026-12-07). Status arrives several
+// times a second: 3 s of silence = dead link -> drop it and reconnect.
+let lastMsg = performance.now();
+setInterval(() => {
+  if (!wsUp || performance.now() - lastMsg < 3000) return;
+  addRow("fail", "LINK", "No data from the Pi for 3 s — reconnecting");
+  const old = ws;
+  old.onclose = null; old.onmessage = null;
+  try { old.close(); } catch (e) {}
+  wsUp = false; $("k-web").textContent = "Reconnecting"; $("k-web").className = "badt"; paintConn();
+  lastMsg = performance.now();
+  connect();
+}, 1000);
 function paintConn() {
   const L = (st && st.link) || {};
   if (!wsUp) badge($("b-conn"), "Disconnected", "bad");
