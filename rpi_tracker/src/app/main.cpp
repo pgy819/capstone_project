@@ -67,7 +67,7 @@ struct Args {
   // hold zone that grows with the target: no correction while the target centre is within this
   // fraction of its own box size from the aim point. A close (big) object's box centre jitters by a
   // few % of the box every frame; without this the gimbal chases that jitter (field 2026-12-03).
-  double hold_frac = 0.10;
+  double hold_frac = 0.0;   // off by default since 12-08 (the old hard zone made close targets swing); web: live
   // delay compensation (control/servo_comp.hpp), web: live. comp = Smith-type self-motion
   // compensation (Pi + STM32 LINK_F_SELF_COMP), ff = share of the target rate sent as feed-forward,
   // sched = keep K x tau constant when the vision latency changes. Off until checked on the gimbal.
@@ -246,6 +246,7 @@ int main(int argc, char** argv) {
   struct HoldHyst { bool moving = false; int below = 0; };
   constexpr double kHoldStopRatio = 0.5;
   constexpr int kHoldStopDwell = 2;
+  constexpr double kHoldCapDeg = 0.6;   // hold zone never larger than this, however close the target
   HoldHyst hold_pan, hold_tilt;
   // delay compensation / identification state
   const GimbalSigns gsign;
@@ -586,16 +587,24 @@ int main(int argc, char** argv) {
       if (tune_axis < 0 && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT) && args.hold_frac > 0) {
         if (const auto bx = per.target_box()) {
           const double per_px = kCountsPerRad * LINK_ERR_SCALE / std::max(1.0, cam.fx());   // 1/16 count per px
+          // Soft and capped (field 2026-12-08): the zone used to grow with the box without limit
+          // and to release the whole error at once when the target left it. A phone at 30 cm has a
+          // box 2-3x larger than at 60 cm, so the gimbal sat still, then jumped by the full zone ->
+          // big swings. Now the zone is at most kHoldCapDeg and only the part of the error beyond
+          // it is passed on (no step), like the STM32 deadband.
+          const double cap = kHoldCapDeg * M_PI / 180 * kCountsPerRad * LINK_ERR_SCALE;
           auto zone = [&](HoldHyst& h, int16_t& e, double size_px) {
-            const double start = args.hold_frac * size_px * per_px, a = std::abs(double(e));
+            const double start = std::min(args.hold_frac * size_px * per_px, cap), a = std::abs(double(e));
+            const double stop = kHoldStopRatio * start;
             if (!h.moving) {
               if (a > start) { h.moving = true; h.below = 0; }
-            } else if (a < kHoldStopRatio * start) {
+            } else if (a < stop) {
               if (++h.below >= kHoldStopDwell) { h.moving = false; h.below = 0; }
             } else {
               h.below = 0;
             }
-            if (!h.moving) e = 0;
+            const double out = h.moving ? std::max(0.0, a - stop) : 0.0;
+            e = int16_t(std::lround(e >= 0 ? out : -out));
           };
           zone(hold_pan, la_tx.err_pan, bx->w);
           zone(hold_tilt, la_tx.err_tilt, bx->h);
