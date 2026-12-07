@@ -257,6 +257,9 @@ int main(int argc, char** argv) {
   RelayResult tune_res[2];
   int64_t tune_goal_t = 0;
   LatencySched sched;
+  TargetRate trate[2];                   // absolute target rate per axis (feed-forward)
+  constexpr double kFfDeadband = 2.0 * M_PI / 180;   // still target: no drift from box jitter
+  constexpr double kFfMax = 60.0 * M_PI / 180;       // never feed more than 60 deg/s
   double k_sent[2] = {0, 0};
   double ms_err[2] = {0, 0};            // mean-square tracking error (raw camera angle, ~3 s window)
   int64_t t_err_prev = 0;
@@ -471,6 +474,15 @@ int main(int argc, char** argv) {
           raw_ok = true;
         }
       }
+      // absolute target bearing per axis at the capture time (feed-forward rate, TargetRate)
+      if (raw_ok) {
+        double gp0, gp1, dummy;
+        if (link.goal_at(fr.view.t_sof_ns - int64_t(comp_lag[0] * 1e9), &gp0, &dummy) &&
+            link.goal_at(fr.view.t_sof_ns - int64_t(comp_lag[1] * 1e9), &dummy, &gp1)) {
+          trate[0].add(fr.view.t_sof_ns, raw_e[0] + goal_to_rad(gp0, gsign.pan));
+          trate[1].add(fr.view.t_sof_ns, raw_e[1] + goal_to_rad(gp1, gsign.tilt));
+        }
+      }
       if (raw_ok && la.mode == LINK_MODE_FOLLOW && t_err_prev) {
         const double a = std::min(1.0, (t_now - t_err_prev) * 1e-9 / 3.0);
         for (int i = 0; i < 2; ++i) ms_err[i] += a * (raw_e[i] * raw_e[i] - ms_err[i]);
@@ -556,7 +568,11 @@ int main(int argc, char** argv) {
             ci.extrap = predict ? 0.5 : 1.0;
             ci.ff = predict ? 0.0 : args.ff;
             CompOut co = compute_comp(ci);
-            if (std::abs(co.v_target) < 1.0 * M_PI / 180) co.rate = 0;   // still target: no drift from rate noise
+            // feed-forward from the raw absolute bearing (TargetRate), not from rel_d + g_d (that
+            // pair let the gimbal's own acceleration feed back as target motion: swings, 12-08)
+            double vt = 0;
+            const bool have_rate = trate[i].rate(&vt);
+            co.rate = (have_rate && !predict && std::abs(vt) >= kFfDeadband) ? args.ff * std::clamp(vt, -kFfMax, kFfMax) : 0.0;
             if (args.comp) *e_out[i] = int16_t(std::clamp(std::lround(co.err * kCountsPerRad * LINK_ERR_SCALE), -16L * 700, 16L * 700));
             *r_out[i] = int16_t(std::clamp(std::lround(co.rate * kCountsPerRad), -3400L, 3400L));
           }

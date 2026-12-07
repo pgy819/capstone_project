@@ -141,6 +141,38 @@ void RelayTune::finish() {
   r_ = r;
 }
 
+void TargetRate::add(int64_t t_ns, double abs_rad) {
+  if (n_ > 0) {
+    const int last = (head_ + kCap - 1) % kCap;
+    if (t_ns <= t_[last]) return;                       // same capture time twice
+    if ((t_ns - t_[last]) * 1e-9 > win_) n_ = 0;        // gap: start over
+  }
+  t_[head_] = t_ns;
+  x_[head_] = abs_rad;
+  head_ = (head_ + 1) % kCap;
+  n_ = std::min(n_ + 1, kCap);
+}
+
+bool TargetRate::rate(double* r) const {
+  if (n_ < min_n_) return false;
+  const int newest = (head_ + kCap - 1) % kCap;
+  const int64_t t_end = t_[newest];
+  double st = 0, sx = 0, stt = 0, stx = 0;
+  int m = 0;
+  for (int k = 0; k < n_; ++k) {
+    const int i = (head_ + kCap - 1 - k) % kCap;
+    const double dt = (t_[i] - t_end) * 1e-9;
+    if (-dt > win_) break;
+    st += dt; sx += x_[i]; stt += dt * dt; stx += dt * x_[i];
+    ++m;
+  }
+  if (m < min_n_) return false;
+  const double den = stt - st * st / m;
+  if (den <= 1e-9) return false;
+  *r = (stx - st * sx / m) / den;
+  return true;
+}
+
 void LatencySched::update(double pipe_s) {
   if (!(pipe_s > 0 && pipe_s < 1.0)) return;
   if (!have_) { ema_ = pipe_s; have_ = true; }

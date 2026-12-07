@@ -95,6 +95,28 @@ class RelayTune {
   RelayResult r_;
 };
 
+// Target rate for the feed-forward, from raw samples of the absolute bearing (camera angle of the
+// target + gimbal angle at the same capture time), fitted by least squares over the last window.
+// Field 2026-12-08: the rate from the gimbal-fixed estimator (rel_d) + the goal rate (g_d) did not
+// cancel while the gimbal accelerated (the estimator lags, the goal rate does not), so the
+// feed-forward saw the gimbal's own motion as target motion and pushed it further: large swings on
+// a close phone. Both parts are now taken from the same instant, so the gimbal motion cancels.
+class TargetRate {
+ public:
+  explicit TargetRate(double window_s = 0.2, int min_n = 5) : win_(window_s), min_n_(min_n) {}
+  void add(int64_t t_ns, double abs_rad);
+  void reset() { n_ = 0; }
+  bool rate(double* r) const;   // rad/s; false = too few samples in the window
+
+ private:
+  static constexpr int kCap = 64;
+  double win_;
+  int min_n_;
+  int64_t t_[kCap] = {};
+  double x_[kCap] = {};
+  int n_ = 0, head_ = 0;
+};
+
 // Keeps K * tau constant: K_eff = K * clamp(tau_ref / tau_now, 0.5, 1). tau = vision latency (EMA)
 // + the rest of the loop (UART, STM32, servo), measured by RelayTune or a default.
 class LatencySched {

@@ -120,3 +120,27 @@ TEST(latency_sched_keeps_k_tau) {
   for (int i = 0; i < 400; i++) s.update(0.02);   // faster than tuned: never above the set K
   CHECK_NEAR(s.factor(), 1.0, 1e-6);
 }
+
+TEST(target_rate_cancels_gimbal_motion) {
+  // still target at 3 deg while the gimbal accelerates toward it: the absolute bearing stays 3 deg
+  TargetRate tr;
+  for (int k = 0; k < 12; ++k) {
+    const double t = k / 45.0, g = 0.5 * 40 * t * t * kDeg;   // gimbal accelerating at 40 deg/s^2
+    const double rel = 3 * kDeg - g;                            // what the camera sees
+    tr.add(int64_t(t * 1e9), rel + g);
+  }
+  double r = 1;
+  CHECK(tr.rate(&r));
+  CHECK_NEAR(r / kDeg, 0.0, 1e-6);
+  // target moving at 20 deg/s with box jitter +-0.2 deg
+  TargetRate tm;
+  for (int k = 0; k < 12; ++k) {
+    const double t = k / 45.0;
+    tm.add(int64_t(t * 1e9), (20 * t + ((k % 2) ? 0.2 : -0.2)) * kDeg);
+  }
+  CHECK(tm.rate(&r));
+  CHECK_NEAR(r / kDeg, 20.0, 3.0);
+  // a gap longer than the window starts over
+  tm.add(int64_t(2e9), 0);
+  CHECK(!tm.rate(&r));
+}
