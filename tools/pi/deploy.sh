@@ -152,7 +152,30 @@ Name=RCWS screen
 Exec=$DEST/screen.sh
 X-GNOME-Autostart-enabled=true
 EOS
-SCREEN_NOTE="auto from the next desktop login; now: DISPLAY=:0 ~/rcws_live/screen.sh"
+# desktop icons (double-click): launcher page and operator page in an app window
+DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
+mkdir -p "$DESK"
+cat > "$DESK/rcws-launcher.desktop" <<EOS
+[Desktop Entry]
+Type=Application
+Name=RCWS 런처 (시작/정지)
+Comment=http://localhost:8000
+Icon=applications-system
+Exec=$DEST/screen.sh
+Terminal=false
+EOS
+cat > "$DESK/rcws-operator.desktop" <<'EOS'
+[Desktop Entry]
+Type=Application
+Name=RCWS 조작 화면
+Comment=http://localhost:8080 (tracking must be running)
+Icon=camera-web
+Exec=sh -c 'B=$(command -v chromium-browser || command -v chromium || command -v firefox); exec "$B" --user-data-dir="$HOME/.config/rcws-screen" --no-first-run --start-maximized --app=http://localhost:8080/'
+Terminal=false
+EOS
+chmod +x "$DESK/rcws-launcher.desktop" "$DESK/rcws-operator.desktop"
+for f in "$DESK/rcws-launcher.desktop" "$DESK/rcws-operator.desktop"; do gio set "$f" metadata::trusted true 2>/dev/null || true; done
+SCREEN_NOTE="auto from the next desktop login; now: DISPLAY=:0 ~/rcws_live/screen.sh. Desktop icons: RCWS 런처 / RCWS 조작 화면"
 if ! command -v chromium-browser >/dev/null && ! command -v chromium >/dev/null && ! command -v firefox >/dev/null; then
   SCREEN_NOTE="no browser (sudo apt install chromium-browser)"
 fi
