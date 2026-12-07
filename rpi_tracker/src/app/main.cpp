@@ -72,7 +72,9 @@ struct Args {
   // compensation (Pi + STM32 LINK_F_SELF_COMP), ff = share of the target rate sent as feed-forward,
   // sched = keep K x tau constant when the vision latency changes. Off until checked on the gimbal.
   bool comp = false;
-  double ff = 0.0;
+  // field 2026-12-08 (K 6, 17 deg/s stop-go): FF 50 % cuts the lag 169 -> 92 ms (pan) / 171 -> 102 ms
+  // (tilt) for 0.1 / 0.4 deg overshoot; 70 % and up overshoots 0.7-2.4 deg (rate x delay).
+  double ff = 0.5;
   bool sched = true;
   std::string web_root = "web";        // operator web page (index.html) served with --preview
   double jog_dps = 20;                 // web jog rate at full deflection
