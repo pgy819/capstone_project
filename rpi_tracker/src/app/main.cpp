@@ -441,6 +441,11 @@ int main(int argc, char** argv) {
       } else if (k == "selftest") { check.t_start = tc; say = "Connection check started (3 s)"; }
       else if (k == "quit") { say = "Stop requested from web UI"; g_stop = true; }
       const long rid = long(web::json_num(cmd, "rid").value_or(-1));
+      if (!say.empty() && log.is_open()) {   // experiment record: what the operator changed and when
+        char t[32];
+        std::snprintf(t, sizeof t, "t=%.3f ", tc * 1e-9);
+        log.note(std::string(t) + "cmd " + k + ": " + say);
+      }
       if (!say.empty()) preview.push_event(event_json("info", say, rid));
       else if (rid >= 0) preview.push_event(event_json("ack", k, rid));   // silent commands (jog) still answer
     }
@@ -517,6 +522,7 @@ int main(int argc, char** argv) {
             }
           }
           preview.push_event(event_json("info", t));
+          if (log.is_open()) log.note(std::string("autotune ") + t);
         }
       }
 
@@ -600,6 +606,13 @@ int main(int argc, char** argv) {
         gf.db_pan = db(args.db_pan_deg);
         gf.db_tilt = db(args.db_tilt_deg);
         gp = &gf;
+        if (log.is_open() && (gain_dirty || k_moved)) {   // K actually in use (incl. latency schedule)
+          char t[200];
+          std::snprintf(t, sizeof t, "t=%.3f gains k_pan %.2f k_tilt %.2f d %.1f db %.2f/%.2f hold %.0f lead %.0f comp %d ff %.0f sched %d",
+                        now_ns() * 1e-9, k_eff[0], k_eff[1], args.d_ratio, args.db_pan_deg, args.db_tilt_deg,
+                        args.hold_frac * 100.0, args.link_lead_ms, int(args.comp), args.ff * 100.0, int(args.sched));
+          log.note(t);
+        }
         gain_dirty = false;
         t_gain_sent = now_ns();
       }

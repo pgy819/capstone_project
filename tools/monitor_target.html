@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>RCWS Stage 1 — 모니터 표적</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg: #8a8f96; --panel: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --line: #e5e5ea; --blue: #0071e3; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); font: 15px/1.45 -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; color: var(--text); }
+  #stage { position: fixed; inset: 0; overflow: hidden; cursor: none; }
+  #tgt { position: absolute; left: 0; top: 0; will-change: transform; }
+  #hud { position: fixed; left: 12px; bottom: 10px; color: rgba(255,255,255,.75); font: 13px/1.3 ui-monospace, Consolas, monospace; pointer-events: none; }
+  #panel { position: fixed; top: 16px; right: 16px; width: 360px; max-height: calc(100% - 32px); overflow: auto; background: var(--panel);
+           border-radius: 16px; padding: 18px 18px 14px; box-shadow: 0 10px 40px rgba(0,0,0,.25); cursor: default; }
+  #panel h1 { font-size: 17px; margin: 0 0 4px; }
+  #panel p.sub { color: var(--muted); margin: 0 0 12px; font-size: 13px; }
+  label { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 8px; margin: 7px 0; }
+  input, select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+  fieldset { border: 1px solid var(--line); border-radius: 12px; margin: 10px 0; padding: 6px 12px 10px; }
+  legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+  button { font: inherit; padding: 9px 14px; border-radius: 10px; border: 1px solid var(--line); background: #f2f2f5; cursor: pointer; }
+  button.primary { background: var(--blue); color: #fff; border-color: var(--blue); width: 100%; margin-top: 8px; font-weight: 600; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .info { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; }
+  body.running #panel { display: none; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="tgt"></canvas></div>
+<div id="hud"></div>
+
+<div id="panel">
+  <h1>모니터 표적</h1>
+  <p class="sub">같은 움직임을 매번 똑같이 재현해 조건별(보정 켬/끔 등)로 공정하게 비교합니다. 실행 중 <b>Esc</b> = 멈춤, <b>H</b> = 글자 숨김.</p>
+
+  <fieldset><legend>표적 그림</legend>
+    <label>휴대폰 사진 <input type="file" id="img" accept="image/*"></label>
+    <label>표적 세로 크기 (cm) <input type="number" id="h_cm" value="15" step="0.5"></label>
+    <p class="info">본인 휴대폰을 정면에서 찍은 사진을 쓰면 YOLO가 잘 잡습니다(화면 켠 상태). 없으면 그린 휴대폰 모양을 씁니다.</p>
+  </fieldset>
+
+  <fieldset><legend>기하 (각도 → 픽셀)</legend>
+    <label>화면 가로 폭 (cm) <input type="number" id="w_cm" value="34.5" step="0.1"></label>
+    <label>짐벌 ↔ 화면 거리 (cm) <input type="number" id="d_cm" value="60" step="1"></label>
+    <p class="info" id="geo"></p>
+  </fieldset>
+
+  <fieldset><legend>움직임</legend>
+    <label>축 <select id="axis"><option value="pan">Pan (가로)</option><option value="tilt">Tilt (세로)</option></select></label>
+    <label>패턴 <select id="pat">
+      <option value="stopgo">정지-이동-정지 (지나침·지연)</option>
+      <option value="sine">사인파 (주파수 응답)</option>
+      <option value="steps">계단 점프 (재포착)</option>
+      <option value="hold">정지 (근거리 떨림)</option>
+    </select></label>
+    <label>진폭 ±(°) <input type="number" id="amp" value="10" step="1"></label>
+    <label>속도 (°/s, 정지-이동) <input type="number" id="vel" value="20" step="1"></label>
+    <label>정지 시간 (s) <input type="number" id="dwell" value="2.5" step="0.5"></label>
+    <label>사인 주파수 (Hz, 쉼표) <input type="text" id="freqs" value="0.2,0.4,0.8"></label>
+    <label>반복 횟수 <input type="number" id="reps" value="4" step="1"></label>
+    <label>시작 전 대기 (s) <input type="number" id="lead" value="5" step="1"></label>
+    <p class="info" id="dur"></p>
+  </fieldset>
+
+  <div class="row"><button id="full">전체 화면</button><button id="center">가운데 표시</button></div>
+  <button class="primary" id="go">시작</button>
+  <p class="info">실험 순서와 기록 방법: 프로젝트 문서 STAGE1_EXPERIMENT.md</p>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const DPR = window.devicePixelRatio || 1;
+let img = null, running = false, t0 = 0, plan = null, hud = true, raf = 0;
+
+$("img").onchange = (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const im = new Image();
+  im.onload = () => { img = im; drawTarget(); place(0, 0); };
+  im.src = URL.createObjectURL(f);
+};
+
+// screen pixels per cm (CSS px; screen.width is the full monitor width in CSS px)
+function pxPerCm() { return screen.width / Math.max(1, +$("w_cm").value); }
+function degToPx(deg) { return Math.tan(deg * Math.PI / 180) * +$("d_cm").value * pxPerCm(); }
+
+function drawTarget() {
+  const c = $("tgt"), ctx = c.getContext("2d");
+  const hpx = +$("h_cm").value * pxPerCm();
+  const wpx = img ? hpx * img.width / img.height : hpx * 0.48;
+  c.style.width = wpx + "px"; c.style.height = hpx + "px";
+  c.width = Math.round(wpx * DPR); c.height = Math.round(hpx * DPR);
+  ctx.scale(DPR, DPR);
+  if (img) { ctx.drawImage(img, 0, 0, wpx, hpx); return; }
+  // fallback: dark phone body, bright screen, camera dot
+  const r = wpx * 0.14;
+  ctx.fillStyle = "#111";
+  roundRect(ctx, 0, 0, wpx, hpx, r); ctx.fill();
+  const g = ctx.createLinearGradient(0, 0, wpx, hpx);
+  g.addColorStop(0, "#2a6df4"); g.addColorStop(1, "#b04de8");
+  ctx.fillStyle = g;
+  roundRect(ctx, wpx * 0.05, hpx * 0.03, wpx * 0.9, hpx * 0.94, r * 0.7); ctx.fill();
+  ctx.fillStyle = "#111";
+  ctx.beginPath(); ctx.arc(wpx / 2, hpx * 0.06, wpx * 0.035, 0, 7); ctx.fill();
+}
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function place(dx, dy) {
+  const c = $("tgt");
+  const x = innerWidth / 2 + dx - c.offsetWidth / 2, y = innerHeight / 2 - dy - c.offsetHeight / 2;
+  c.style.transform = `translate(${x}px, ${y}px)`;
+}
+
+// trajectory: list of segments {name, T, f(t)->deg}, angle in deg (pan +right, tilt +up)
+function build() {
+  const A = +$("amp").value, v = Math.max(1, +$("vel").value), dw = +$("dwell").value, n = Math.max(1, +$("reps").value);
+  const seg = [];
+  const pat = $("pat").value;
+  seg.push({ name: "wait", T: +$("lead").value, f: () => 0 });
+  if (pat === "stopgo") {
+    seg.push({ name: "to start", T: A / v, f: (t) => -v * t });
+    let x = -A;
+    for (let i = 0; i < n; i++) {
+      for (const to of [A, -A]) {
+        const from = x, T = Math.abs(to - from) / v, s = Math.sign(to - from);
+        seg.push({ name: `hold ${from > 0 ? "+" : ""}${from}°`, T: dw, f: () => from });
+        seg.push({ name: `move ${s > 0 ? "→" : "←"} ${v}°/s`, T, f: (t) => from + s * v * t });
+        x = to;
+      }
+    }
+    const last = x;
+    seg.push({ name: "hold", T: dw, f: () => last });
+    seg.push({ name: "to centre", T: A / v, f: (t) => last - Math.sign(last) * v * t });
+  } else if (pat === "sine") {
+    for (const fz of $("freqs").value.split(",").map(Number).filter((q) => q > 0)) {
+      seg.push({ name: "hold 0°", T: dw, f: () => 0 });
+      const T = n / fz;
+      seg.push({ name: `sine ${fz} Hz ±${A}°`, T, f: (t) => A * Math.sin(2 * Math.PI * fz * t) });
+    }
+  } else if (pat === "steps") {
+    const lv = [A, 0, -A, 0];
+    for (let i = 0; i < n * lv.length; i++) { const a = lv[i % lv.length]; seg.push({ name: `step ${a}°`, T: Math.max(3, dw), f: () => a }); }
+  } else {
+    seg.push({ name: "hold 0°", T: Math.max(20, n * 10), f: () => 0 });
+  }
+  seg.push({ name: "done", T: 2, f: () => 0 });
+  return seg;
+}
+function info() {
+  const p = pxPerCm(), maxDeg = Math.atan((screen.width / 2 - 60) / p / +$("d_cm").value) * 180 / Math.PI;
+  $("geo").textContent = `1° ≈ ${degToPx(1).toFixed(0)} px. 화면 끝까지 가로 약 ±${maxDeg.toFixed(0)}°` +
+    (+$("amp").value > maxDeg ? " — 진폭이 화면을 넘습니다" : "");
+  const T = build().reduce((s, q) => s + q.T, 0);
+  $("dur").textContent = `총 ${T.toFixed(0)} s`;
+  drawTarget(); place(0, 0);
+}
+document.querySelectorAll("#panel input, #panel select").forEach((el) => el.addEventListener("input", info));
+
+function tick() {
+  const t = (performance.now() - t0) / 1000;
+  let acc = 0, k = 0;
+  while (k < plan.length && t > acc + plan[k].T) { acc += plan[k].T; k++; }
+  if (k >= plan.length) { stop(); return; }
+  const deg = plan[k].f(t - acc), px = degToPx(deg);
+  if ($("axis").value === "pan") place(px, 0); else place(0, px);
+  $("hud").textContent = hud ? `${plan[k].name}   ${deg.toFixed(1)}°   t ${t.toFixed(1)} s` : "";
+  raf = requestAnimationFrame(tick);
+}
+function start() {
+  plan = build(); running = true; document.body.classList.add("running");
+  t0 = performance.now(); raf = requestAnimationFrame(tick);
+}
+function stop() {
+  running = false; cancelAnimationFrame(raf); document.body.classList.remove("running");
+  $("hud").textContent = ""; place(0, 0);
+}
+$("go").onclick = start;
+$("full").onclick = () => document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+$("center").onclick = () => place(0, 0);
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && running) stop();
+  if (e.key === "h" || e.key === "H") hud = !hud;
+});
+addEventListener("resize", () => { if (!running) place(0, 0); });
+info();
+</script>
+</body>
+</html>
