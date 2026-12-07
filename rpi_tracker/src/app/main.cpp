@@ -379,17 +379,14 @@ int main(int argc, char** argv) {
           // has checked sign, scale and lag on this gimbal
           if (on && !(tune_res[0].comp_ok() && tune_res[1].comp_ok())) refused = true;
           else if (on != args.comp) {
-            args.comp = on;
-            const bool tuned = tune_res[0].ok && tune_res[1].ok;
-            if (tuned) {   // the delay the loop sees changes: switch to the K measured for it
-              args.k_pan = on ? tune_res[0].k_on : tune_res[0].k_off;
-              args.k_tilt = on ? tune_res[1].k_on : tune_res[1].k_off;
-            }
+            args.comp = on;   // K stays as set: on/off must be compared at the same K (field 2026-12-07)
             gain_dirty = true;
             sched.set_ref();
           }
         }
+        const double ff0 = args.ff;
         args.ff = std::clamp(web::json_num(cmd, "ff").value_or(args.ff * 100.0) / 100.0, 0.0, 1.0);
+        if (args.ff != ff0) gain_dirty = true;   // logs a gains note with the new ff
         if (const auto v = web::json_str(cmd, "sched")) { args.sched = *v == "on"; sched.set_ref(); gain_dirty = true; }
         char t[160];
         std::snprintf(t, sizeof t, "Compensation %s%s, feed-forward %.0f %%, latency schedule %s (K %.1f / %.1f)",
