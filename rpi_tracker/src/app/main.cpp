@@ -76,6 +76,12 @@ struct Args {
   // (tilt) for 0.1 / 0.4 deg overshoot; 70 % and up overshoots 0.7-2.4 deg (rate x delay).
   double ff = 0.5;
   bool sched = true;
+  // aim source (web: live). "filter": the estimator's prediction of the relative angle (IMM, as
+  // tuned 12-07). "raw": the measured box centre of this frame, lightly smoothed (EMA, like the team
+  // code's alpha filter), no prediction. The IMM was chosen on open-loop logs (camera fixed); in the
+  // closed loop it also sees the gimbal's own motion. Raw is the A/B check for that (12-08).
+  bool aim_raw = false;
+  double raw_alpha = 0.5;
   std::string web_root = "web";        // operator web page (index.html) served with --preview
   double jog_dps = 20;                 // web jog rate at full deflection
 };
@@ -269,6 +275,8 @@ int main(int argc, char** argv) {
   // linear in between (no switching point to chatter on), box size smoothed over ~0.3 s.
   constexpr double kNearFromDeg = 15.0, kNearFullDeg = 35.0, kNearK = 0.5, kNearD = 0.3;
   double box_deg = 0.0, near = 0.0;
+  double raw_f[2] = {0, 0};             // smoothed raw aim (aim_raw)
+  int raw_id = -1;
   // Very close (field 2026-12-08: "a very small K rather than holding still"): past kNearFullDeg the
   // gain keeps falling, to kCloseK of the near value at kCloseFullDeg (phone ~10 cm from the lens):
   // K 6 -> 3 at 35 deg -> about 0.9 at 60 deg and beyond. Still follows, never fast.
@@ -415,8 +423,10 @@ int main(int argc, char** argv) {
         args.ff = std::clamp(web::json_num(cmd, "ff").value_or(args.ff * 100.0) / 100.0, 0.0, 1.0);
         if (args.ff != ff0) gain_dirty = true;   // logs a gains note with the new ff
         if (const auto v = web::json_str(cmd, "sched")) { args.sched = *v == "on"; sched.set_ref(); gain_dirty = true; }
+        if (const auto v = web::json_str(cmd, "aim")) { args.aim_raw = *v == "raw"; gain_dirty = true; }
+        args.raw_alpha = std::clamp(web::json_num(cmd, "raw_alpha").value_or(args.raw_alpha), 0.1, 1.0);
         char t[160];
-        std::snprintf(t, sizeof t, "Compensation %s%s, feed-forward %.0f %%, latency schedule %s (K %.1f / %.1f)",
+        std::snprintf(t, sizeof t, "Aim %s, compensation %s%s, feed-forward %.0f %%, latency schedule %s (K %.1f / %.1f)", args.aim_raw ? "RAW" : "filter",
                       args.comp ? "ON" : "OFF",
                       args.comp && !(tune_res[0].comp_ok() && tune_res[1].comp_ok()) ? " (not calibrated: run Auto-tune)" : "",
                       args.ff * 100.0, args.sched ? "on" : "off", args.k_pan, args.k_tilt);
@@ -522,6 +532,25 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 2; ++i) ms_err[i] += a * (raw_e[i] * raw_e[i] - ms_err[i]);
       }
       t_err_prev = t_now;
+      // aim from the raw measurement (A/B against the estimator)
+      if (args.aim_raw && tune_axis < 0 && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
+        if (raw_ok && per.lock_id() == raw_id) {
+          for (int i = 0; i < 2; ++i) raw_f[i] += args.raw_alpha * (raw_e[i] - raw_f[i]);
+        } else if (raw_ok) {
+          raw_id = per.lock_id();
+          raw_f[0] = raw_e[0];
+          raw_f[1] = raw_e[1];
+        }
+        if (raw_ok) {
+          la_tx.err_pan = int16_t(std::clamp(std::lround(raw_f[0] * kCountsPerRad * LINK_ERR_SCALE), -16L * 700, 16L * 700));
+          la_tx.err_tilt = int16_t(std::clamp(std::lround(raw_f[1] * kCountsPerRad * LINK_ERR_SCALE), -16L * 700, 16L * 700));
+        } else {
+          la_tx.err_pan = la_tx.err_tilt = 0;   // no measurement this frame: do not move on a guess
+        }
+        la_tx.rate_pan = la_tx.rate_tilt = 0;
+      } else {
+        raw_id = -1;
+      }
 
       if (tune_axis >= 0) {   // ---- relay identification (JOG at +-rate on one axis)
         if (op.estopped() || op.mode() != OpMode::AUTO) tune.abort("stopped (E-STOP or manual mode)");
@@ -689,9 +718,9 @@ int main(int argc, char** argv) {
         gp = &gf;
         if (log.is_open() && (gain_dirty || k_moved)) {   // K actually in use (incl. latency schedule)
           char t[200];
-          std::snprintf(t, sizeof t, "t=%.3f gains k_pan %.2f k_tilt %.2f d %.1f db %.2f/%.2f hold %.0f lead %.0f comp %d ff %.0f sched %d near %.2f box %.1f",
+          std::snprintf(t, sizeof t, "t=%.3f gains k_pan %.2f k_tilt %.2f d %.1f db %.2f/%.2f hold %.0f lead %.0f comp %d ff %.0f sched %d near %.2f box %.1f aim %s",
                         now_ns() * 1e-9, k_eff[0], k_eff[1], d_eff, args.db_pan_deg, args.db_tilt_deg,
-                        args.hold_frac * 100.0, args.link_lead_ms, int(args.comp), ff_eff * 100.0, int(args.sched), near, box_deg);
+                        args.hold_frac * 100.0, args.link_lead_ms, int(args.comp), ff_eff * 100.0, int(args.sched), near, box_deg, args.aim_raw ? "raw" : "filter");
           log.note(t);
         }
         gain_dirty = false;
@@ -877,9 +906,9 @@ int main(int argc, char** argv) {
               return std::string(x);
             };
             std::snprintf(b, sizeof b,
-                          "\"ctl\":{\"comp\":%s,\"ff\":%.0f,\"sched\":%s,\"k_eff_pan\":%.2f,\"k_eff_tilt\":%.2f,\"pipe_ms\":%.1f,"
+                          "\"ctl\":{\"aim_raw\":%s,\"comp\":%s,\"ff\":%.0f,\"sched\":%s,\"k_eff_pan\":%.2f,\"k_eff_tilt\":%.2f,\"pipe_ms\":%.1f,"
                           "\"tau_ms\":%.1f,\"tune\":\"%s\",\"rms_pan\":%.3f,\"rms_tilt\":%.3f,\"near\":%.2f,\"box_deg\":%.1f,\"res\":[",
-                          args.comp ? "true" : "false", args.ff * 100.0, args.sched ? "true" : "false", k_sent[0], k_sent[1],
+                          args.aim_raw ? "true" : "false", args.comp ? "true" : "false", args.ff * 100.0, args.sched ? "true" : "false", k_sent[0], k_sent[1],
                           sched.pipe_s() * 1e3, sched.tau_s() * 1e3, tune_axis == 0 ? "pan" : tune_axis == 1 ? "tilt" : "idle",
                           std::sqrt(ms_err[0]) * 180 / M_PI, std::sqrt(ms_err[1]) * 180 / M_PI, near, box_deg);
             j += b;
