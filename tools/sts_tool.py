@@ -402,7 +402,7 @@ def cmd_pwmtest(a):
                     continue
                 x = (q[0] | q[1] << 8) & 0x7FFF
                 tr.append((time.perf_counter() - t0, x))
-                if abs(x - p0) > a.max_steps:
+                if sgn * (x - p0) > a.max_steps:          # only stop when moving further out
                     break
             pwm_w(0)
             time.sleep(0.3)
