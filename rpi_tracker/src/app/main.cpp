@@ -432,7 +432,7 @@ int main(int argc, char** argv) {
       else if (k == "lockon") {
         const bool on = web::json_str(cmd, "value").value_or("") == "on";
         per.set_lock_on(on);
-        say = on ? "Lock-On ON: keep the locked target; when it is lost or stopped, take the most confident one"
+        say = on ? "Lock-On ON: keep the locked target; when it is lost or stopped, take the one nearest the image centre"
                  : "Lock-On OFF: board priority (centre, size, approach)";
       }
       else if (k == "laser") {

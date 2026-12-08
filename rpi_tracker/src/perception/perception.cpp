@@ -290,10 +290,18 @@ void Perception::handle_batch(const DetectionBatch& b, const FrameView& f, int64
       // the board's designated target (priority + hysteresis); before any track is confirmed,
       // the most confident detection as in v3
       if (mot_.excluded(id_of(d))) continue;   // operator stopped tracking this object
-      // Lock-On: the most confident detection wins (no priority / switch delay) unless the
-      // operator picked a track; otherwise the board's designated target.
+      // Lock-On (team rule, 2026-12-08): the confident detection NEAREST THE IMAGE CENTRE wins
+      // (= nearest to where the gimbal points; after the operator stops a target this is the next
+      // one), no priority / switch delay, unless the operator picked a track; without Lock-On the
+      // board's designated target.
       if (designated_ >= 0 && id_of(d) != designated_ && !(lock_on_ && mot_.preferred() < 0)) continue;
-      if (d.score >= thr_acq_ && d.score > best_key) { best = &d; best_m = m; best_key = d.score; }
+      if (d.score < thr_acq_) continue;
+      double key = d.score;
+      if (lock_on_ && mot_.preferred() < 0) {
+        const double dx = d.box.cx() - 0.5 * cfg_.cam.main_w, dy = d.box.cy() - 0.5 * cfg_.cam.main_h;
+        key = 1.0 / (1.0 + std::hypot(dx, dy));   // (0, 1], larger = nearer the centre
+      }
+      if (key > best_key) { best = &d; best_m = m; best_key = key; }
       continue;
     }
     if (other_target(id_of(d))) { sstats_.other_target_skipped++; continue; }

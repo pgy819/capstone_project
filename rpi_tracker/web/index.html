@@ -276,9 +276,9 @@ details.adv[open] summary::before { transform: rotate(90deg); }
         <input type="range" id="thr-acq" min="0.15" max="0.95" step="0.05" aria-label="Acquire confidence"></div>
       <div class="slider"><div class="t"><span>Track confidence</span><b id="thr-trk-v">–</b></div>
         <input type="range" id="thr-trk" min="0.15" max="0.95" step="0.05" aria-label="Track confidence"></div>
-      <div class="slider"><div class="t"><span>Ask when confidence below</span><b id="ask-thr-v">–</b></div>
-        <input type="range" id="ask-thr" min="0.15" max="0.95" step="0.05" aria-label="Ask threshold"></div>
-      <p class="sub" style="margin:6px 0 14px">Tracking always starts at once. If the locked target's confidence stays below "Ask" for 0.5 s, you are asked once whether to keep it. Acquire locks a new object (high rejects look-alikes). Track keeps the locked one (low avoids drop-outs).</p>
+      <div class="slider"><div class="t"><span>Ask to stop after</span><b><span id="ask-thr-v">–</span><small>s</small></b></div>
+        <input type="range" id="ask-thr" min="2" max="30" step="1" aria-label="Ask after seconds"></div>
+      <p class="sub" style="margin:6px 0 14px">Lock-On: the first object is tracked until it disappears. After tracking one object this long you are asked once whether to stop; Stop → the object nearest the image centre becomes the next target. No answer = keep tracking. Acquire locks a new object (high rejects look-alikes). Track keeps the locked one (low avoids drop-outs).</p>
       <dl class="kv">
         <dt>Target</dt><dd id="t-id">–</dd>
         <dt>Aim output</dt><dd id="t-aim">–</dd>
@@ -615,31 +615,31 @@ function renderCands(s) {
 }
 
 /* ---------- low-confidence prompt: tracking always starts; ask ONCE per target ---------- */
-let askThr = 0.40;
-try { const v = parseFloat(localStorage.getItem("rcws-ask")); if (v > 0) askThr = v; } catch (e) {}
+let askThr = 6;   // seconds of tracking one object before asking (team rule)
+try { const v = parseFloat(localStorage.getItem("rcws-ask-s")); if (v >= 2) askThr = v; } catch (e) {}
 const asked = new Set(), kept = new Set();
 let lowSince = 0, lowId = -1, promptId = -1;
 function onCapture(c, live) {            // server capture event = a new lock: log only, no question
   if (live) addRow("state", "TARGET", `Tracking #${c.track} ${CLS_EN[c.cls] || c.cls} (conf ${fmt(c.score, 2)})`);
 }
+// team rule: track the first object until it disappears; after askThr s on one object, ask once
+// whether to stop. Stop -> the Pi takes the object nearest the image centre (Lock-On).
 function checkLowConf(s) {
   const k = (s.tracks || []).find((t) => t.lock);
   if (!k || s.op.estop) { lowSince = 0; lowId = -1; if (promptId >= 0 && (!k || k.id !== promptId)) hidePrompt(); return; }
   if (promptId >= 0 && k.id !== promptId) hidePrompt();           // target changed while asking
+  if (lowId !== k.id) { lowId = k.id; lowSince = performance.now(); }   // tracking time of this object
   if (asked.has(k.id)) return;                                     // never ask twice for one target
-  if (k.score < askThr) {
-    if (lowId !== k.id) { lowId = k.id; lowSince = performance.now(); }
-    else if (performance.now() - lowSince > 500) showPrompt(k, s);
-  } else { lowId = -1; }
+  if (performance.now() - lowSince > askThr * 1000) showPrompt(k, s);
 }
 function showPrompt(k, s) {
   asked.add(k.id);
   promptId = k.id;
   $("cap-crop").src = `/thumb/${k.id}.jpg?t=${Date.now()}`;
-  $("cap-info").textContent = `#${k.id} ${CLS_EN[s.cls] || s.cls} · confidence ${fmt(k.score, 2)} (ask below ${fmt(askThr, 2)})`;
-  $("cap-q").textContent = `Confidence is low. Keep tracking #${k.id}?`;
+  $("cap-info").textContent = `#${k.id} ${CLS_EN[s.cls] || s.cls} · confidence ${fmt(k.score, 2)} · tracked ${fmt(askThr, 0)} s`;
+  $("cap-q").textContent = `Stop tracking #${k.id} and take the object nearest the centre?`;
   $("capture").classList.add("show");
-  addRow("warn", "ASK", `Low confidence on #${k.id} (${fmt(k.score, 2)}): keep tracking?`);
+  addRow("warn", "ASK", `Tracked #${k.id} for ${fmt(askThr, 0)} s: stop tracking it?`);
 }
 function hidePrompt() { $("capture").classList.remove("show"); promptId = -1; }
 function showCapture() {}
@@ -655,15 +655,15 @@ $("cap-stop").onclick = () => answer(true);
 function paintStopbar(s) {               // small stop button under the view once "keep" was chosen
   const k = (s.tracks || []).find((t) => t.lock), show = !!(k && kept.has(k.id));
   $("stopbar").classList.toggle("show", show);
-  if (show) { $("stopbar-t").textContent = `Tracking #${k.id} (kept at low confidence) · ${fmt(k.score, 2)}`; $("stopbar-b").dataset.id = k.id; }
+  if (show) { $("stopbar-t").textContent = `Tracking #${k.id} (kept) · ${fmt(k.score, 2)}`; $("stopbar-b").dataset.id = k.id; }
 }
 $("stopbar-b").onclick = () => { const id = +$("stopbar-b").dataset.id; cmd({ cmd: "stop_track", id }, `Stop tracking #${id}`); };
-$("ask-thr").value = askThr; $("ask-thr-v").textContent = fmt(askThr, 2);
-$("ask-thr").addEventListener("input", () => { $("ask-thr-v").textContent = fmt(+$("ask-thr").value, 2); });
+$("ask-thr").value = askThr; $("ask-thr-v").textContent = fmt(askThr, 0);
+$("ask-thr").addEventListener("input", () => { $("ask-thr-v").textContent = fmt(+$("ask-thr").value, 0); });
 $("ask-thr").addEventListener("change", () => {
   askThr = +$("ask-thr").value;
-  try { localStorage.setItem("rcws-ask", String(askThr)); } catch (e) {}
-  addRow("done", "SET", `Ask below confidence ${fmt(askThr, 2)} (this browser)`);
+  try { localStorage.setItem("rcws-ask-s", String(askThr)); } catch (e) {}
+  addRow("done", "SET", `Ask to stop after ${fmt(askThr, 0)} s of tracking (this browser)`);
 });
 
 function onSys(m) {
