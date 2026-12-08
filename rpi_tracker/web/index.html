@@ -293,6 +293,7 @@ details.adv[open] summary::before { transform: rotate(90deg); }
       <div class="btnrow" style="margin-top:0"><button class="primary" id="ct-tune" title="Relay test: measures the loop delay and sets K (hold the target still)">Auto-tune · hold phone still</button></div>
       <p class="sub" id="ct-res" style="margin:8px 0 4px">Not tuned yet</p>
       <div class="line"><span class="k">Aim from</span><div class="seg" id="ct-aim"><button data-v="best">Best</button></div></div>
+      <div class="line"><span class="k">Measured servo position <span class="sub" id="ct-posfb-s">–</span></span><button class="toggle g" id="ct-posfb" aria-label="Measured servo position" title="Best: gimbal angle from the servo encoders (POS frames) instead of goal + assumed lag"></button></div>
       <div class="line"><span class="k">Delay compensation <span class="sub" id="ct-comp-s">off</span></span><button class="toggle g" id="ct-comp" aria-label="Delay compensation" title="Removes the gimbal's own motion from the delayed camera error (stops running past a target)"></button></div>
       <div class="line"><span class="k">Latency schedule <span class="sub" id="ct-sched-s">–</span></span><button class="toggle g" id="ct-sched" aria-label="Latency schedule" title="Lowers K when the vision gets slower (keeps K x delay constant)"></button></div>
       <div class="slider"><div class="t"><span>Feed-forward <span class="sub">(target speed, 0 = off)</span></span><b><span id="ct-ff-v">–</span><small>%</small></b></div><input type="range" id="ct-ff" min="0" max="100" step="10" aria-label="Feed-forward"></div>
@@ -537,6 +538,8 @@ function onStatus(s) {
     const c = s.ctl;
     const aimNow = c.aim_best ? "best" : c.aim_raw ? "raw" : "filter";
     document.querySelectorAll("#ct-aim button").forEach((b) => b.classList.toggle("on", b.dataset.v === aimNow));
+    $("ct-posfb").classList.toggle("on", !!c.posfb);
+    $("ct-posfb-s").textContent = c.posfb ? "in use" : "off / no data";
     $("ct-comp").classList.toggle("on", !!c.comp);
     $("ct-comp-s").textContent = c.comp ? "on" : "off";
     $("ct-sched").classList.toggle("on", !!c.sched);
@@ -734,6 +737,7 @@ document.querySelectorAll("#ct-aim button").forEach((b) => b.onclick = () => {
   if (b.dataset.v === "best") o.preset = "best";   // Best also loads its gains (K 6, FF 30 %, D 3, hold 0)
   cmd(o, `Aim from ${b.textContent}`, (s) => s && s.ctl && (b.dataset.v === "best" ? !!s.ctl.aim_best : b.dataset.v === "raw" ? !!s.ctl.aim_raw && !s.ctl.aim_best : !s.ctl.aim_raw && !s.ctl.aim_best));
 });
+$("ct-posfb").onclick = () => { const on = !(st && st.ctl && st.ctl.posfb); cmd({ cmd: "ctl", posfb: on ? "on" : "off" }, on ? "Measured position on" : "Measured position off", (s) => s && s.ctl && !!s.ctl.posfb === on); };
 $("ct-comp").onclick = () => { const on = !(st && st.ctl && st.ctl.comp); cmd({ cmd: "ctl", comp: on ? "on" : "off" }, on ? "Compensation on" : "Compensation off", (s) => s && s.ctl && !!s.ctl.comp === on); };
 $("ct-sched").onclick = () => { const on = !(st && st.ctl && st.ctl.sched); cmd({ cmd: "ctl", sched: on ? "on" : "off" }, on ? "Latency schedule on" : "Latency schedule off", (s) => s && s.ctl && !!s.ctl.sched === on); };
 $("ct-tune").onclick = () => {
