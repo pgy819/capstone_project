@@ -731,7 +731,7 @@ slider("cam-gain", "Gain", "", (v) => ({ cmd: "cam", mode: "manual", gain: v }))
 slider("ct-ff", "Feed-forward", " %", (v) => ({ cmd: "ctl", ff: v }));
 document.querySelectorAll("#ct-aim button").forEach((b) => b.onclick = () => {
   const o = { cmd: "ctl", aim: b.dataset.v };
-  if (b.dataset.v === "best") o.preset = "best";   // Best also loads its gains (K 8, FF 30 %, D 1, hold 0)
+  if (b.dataset.v === "best") o.preset = "best";   // Best also loads its gains (K 6, FF 30 %, D 3, hold 0)
   cmd(o, `Aim from ${b.textContent}`, (s) => s && s.ctl && (b.dataset.v === "best" ? !!s.ctl.aim_best : b.dataset.v === "raw" ? !!s.ctl.aim_raw && !s.ctl.aim_best : !s.ctl.aim_raw && !s.ctl.aim_best));
 });
 $("ct-comp").onclick = () => { const on = !(st && st.ctl && st.ctl.comp); cmd({ cmd: "ctl", comp: on ? "on" : "off" }, on ? "Compensation on" : "Compensation off", (s) => s && s.ctl && !!s.ctl.comp === on); };

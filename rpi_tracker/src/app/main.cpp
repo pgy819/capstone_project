@@ -276,6 +276,11 @@ int main(int argc, char** argv) {
   // linear in between (no switching point to chatter on), box size smoothed over ~0.3 s.
   constexpr double kNearFromDeg = 15.0, kNearFullDeg = 35.0, kNearK = 0.5, kNearD = 0.3;
   double box_deg = 0.0, near = 0.0;
+  // Release slowly (field 2026-12-08): a target pulled away fast made the box shrink in ~0.3 s and
+  // the gains jump back to full at once, and the gimbal rang. Near/close may rise at once (gains
+  // drop at once, the safe side) but fall at most 1/kNearRelaxS per second (full -> far in 1.5 s).
+  constexpr double kNearRelaxS = 1.5;
+  int64_t t_near_ns = 0;
   double raw_f[2] = {0, 0};             // smoothed raw aim (aim_raw)
   AbsTrack abs_trk[2];                  // "Best" aim: absolute alpha-beta per axis
   int abs_id = -1;
@@ -430,11 +435,12 @@ int main(int argc, char** argv) {
           args.aim_raw = *v == "raw";
           args.aim_best = *v == "best";
           if (args.aim_best && web::json_str(cmd, "preset").value_or("") == "best") {
-            // simulation 12-08 (tools/sim/best_sim.py): on the lag / overshoot frontier, with the
-            // estimator out of the loop so a model error cannot make the loop oscillate
-            args.k_pan = args.k_tilt = 8.0;
+            // Field 12-08 (live_1208_204225): K 8 / D 1 from the simulation rang at ~1 Hz on a far
+            // target (gimbal 16 deg p-p, target 6 deg) — the real servo lag is not the model's.
+            // Back to the measured, stable tuning K 6 / D 3; FF 30 % kept.
+            args.k_pan = args.k_tilt = 6.0;
             args.ff = 0.3;
-            args.d_ratio = 1.0;
+            args.d_ratio = 3.0;
             args.hold_frac = 0.0;
             args.comp = false;
           }
@@ -532,8 +538,15 @@ int main(int argc, char** argv) {
           edge_y = bx->y <= m || bx->y + bx->h >= fr.view.main_h - m;
         }
       }
-      near = std::clamp((box_deg - kNearFromDeg) / (kNearFullDeg - kNearFromDeg), 0.0, 1.0);
-      close_ = std::clamp((box_deg - kNearFullDeg) / (kCloseFullDeg - kNearFullDeg), 0.0, 1.0);
+      {
+        const double near_now = std::clamp((box_deg - kNearFromDeg) / (kNearFullDeg - kNearFromDeg), 0.0, 1.0);
+        const double close_now = std::clamp((box_deg - kNearFullDeg) / (kCloseFullDeg - kNearFullDeg), 0.0, 1.0);
+        const double dt = t_near_ns ? std::clamp((fr.view.t_sof_ns - t_near_ns) * 1e-9, 0.0, 0.1) : 1.0;
+        t_near_ns = fr.view.t_sof_ns;
+        const double fall = dt / kNearRelaxS;
+        near = near_now >= near ? near_now : std::max(near_now, near - fall);
+        close_ = close_now >= close_ ? close_now : std::max(close_now, close_ - fall);
+      }
       const double ff_eff = args.ff * (1.0 - near);
       // absolute target bearing per axis at the capture time (feed-forward rate, TargetRate)
       if (raw_ok) {
