@@ -81,6 +81,7 @@ struct Args {
   // code's alpha filter), no prediction. The IMM was chosen on open-loop logs (camera fixed); in the
   // closed loop it also sees the gimbal's own motion. Raw is the A/B check for that (12-08).
   bool aim_raw = false;
+  bool aim_best = false;   // "Best": absolute alpha-beta + Smith + feed-forward (see below)
   double raw_alpha = 0.5;
   std::string web_root = "web";        // operator web page (index.html) served with --preview
   double jog_dps = 20;                 // web jog rate at full deflection
@@ -276,6 +277,8 @@ int main(int argc, char** argv) {
   constexpr double kNearFromDeg = 15.0, kNearFullDeg = 35.0, kNearK = 0.5, kNearD = 0.3;
   double box_deg = 0.0, near = 0.0;
   double raw_f[2] = {0, 0};             // smoothed raw aim (aim_raw)
+  AbsTrack abs_trk[2];                  // "Best" aim: absolute alpha-beta per axis
+  int abs_id = -1;
   int raw_id = -1;
   // Very close (field 2026-12-08: "a very small K rather than holding still"): past kNearFullDeg the
   // gain keeps falling, to kCloseK of the near value at kCloseFullDeg (phone ~10 cm from the lens):
@@ -423,10 +426,24 @@ int main(int argc, char** argv) {
         args.ff = std::clamp(web::json_num(cmd, "ff").value_or(args.ff * 100.0) / 100.0, 0.0, 1.0);
         if (args.ff != ff0) gain_dirty = true;   // logs a gains note with the new ff
         if (const auto v = web::json_str(cmd, "sched")) { args.sched = *v == "on"; sched.set_ref(); gain_dirty = true; }
-        if (const auto v = web::json_str(cmd, "aim")) { args.aim_raw = *v == "raw"; gain_dirty = true; }
+        if (const auto v = web::json_str(cmd, "aim")) {
+          args.aim_raw = *v == "raw";
+          args.aim_best = *v == "best";
+          if (args.aim_best && web::json_str(cmd, "preset").value_or("") == "best") {
+            // simulation 12-08 (tools/sim/best_sim.py): on the lag / overshoot frontier, with the
+            // estimator out of the loop so a model error cannot make the loop oscillate
+            args.k_pan = args.k_tilt = 8.0;
+            args.ff = 0.3;
+            args.d_ratio = 1.0;
+            args.hold_frac = 0.0;
+            args.comp = false;
+          }
+          for (auto& t : abs_trk) t.reset();
+          gain_dirty = true;
+        }
         args.raw_alpha = std::clamp(web::json_num(cmd, "raw_alpha").value_or(args.raw_alpha), 0.1, 1.0);
         char t[160];
-        std::snprintf(t, sizeof t, "Aim %s, compensation %s%s, feed-forward %.0f %%, latency schedule %s (K %.1f / %.1f)", args.aim_raw ? "RAW" : "filter",
+        std::snprintf(t, sizeof t, "Aim %s, compensation %s%s, feed-forward %.0f %%, latency schedule %s (K %.1f / %.1f)", args.aim_best ? "BEST" : args.aim_raw ? "RAW" : "filter",
                       args.comp ? "ON" : "OFF",
                       args.comp && !(tune_res[0].comp_ok() && tune_res[1].comp_ok()) ? " (not calibrated: run Auto-tune)" : "",
                       args.ff * 100.0, args.sched ? "on" : "off", args.k_pan, args.k_tilt);
@@ -533,7 +550,7 @@ int main(int argc, char** argv) {
       }
       t_err_prev = t_now;
       // aim from the raw measurement (A/B against the estimator)
-      if (args.aim_raw && tune_axis < 0 && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
+      if (args.aim_raw && !args.aim_best && tune_axis < 0 && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
         if (raw_ok && per.lock_id() == raw_id) {
           for (int i = 0; i < 2; ++i) raw_f[i] += args.raw_alpha * (raw_e[i] - raw_f[i]);
         } else if (raw_ok) {
@@ -605,7 +622,7 @@ int main(int argc, char** argv) {
       // ---- self-motion compensation + feed-forward (Smith-type, needs the STATUS goal history)
       // feed-forward works on its own (comp off: the camera error is sent as is, only the target rate
       // is added); the gimbal signs it needs were confirmed by 20+ Auto-tune runs on 12-07 (scale > 0)
-      if (tune_axis < 0 && (args.comp || ff_eff > 0) && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
+      if (tune_axis < 0 && !args.aim_best && (args.comp || ff_eff > 0) && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
         const EstState es = per.estimate(fr.view.t_sof_ns);
         const int64_t t_arr = t_now + int64_t(kUartS * 1e9);
         double gp[2], gr[2], ga[2], dummy, cps[2], dcps;
@@ -646,6 +663,41 @@ int main(int argc, char** argv) {
       // STM32 deadband: an axis at rest starts when |err| leaves frac x box size, a moving axis keeps
       // correcting until |err| < kHoldStopRatio x that zone for kHoldStopDwell frames. A hard zone
       // alone made the gimbal park on the zone edge and toggle there on box jitter.
+      // ---- "Best" aim (2026-12-08): estimator OUT of the loop.
+      //  1. z = measured camera angle + gimbal angle at the same capture time = target bearing in
+      //     the base frame (the gimbal's own motion cancels; sign/scale/lag checked by Auto-tune).
+      //  2. alpha-beta on z (heavier smoothing when the box is big / close).
+      //  3. error = target predicted to (arrival + servo lag) - goal at arrival; the STM32 removes
+      //     its own motion after arrival (SELF_COMP): a Smith predictor, so the vision delay is not
+      //     in the loop any more and a model error cannot make it oscillate.
+      //  4. feed-forward = ff x the filtered target rate (2 deg/s deadband, 60 deg/s cap, 0 when stale).
+      if (args.aim_best && tune_axis < 0 && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
+        if (per.lock_id() != abs_id) { abs_id = per.lock_id(); for (auto& t : abs_trk) t.reset(); }
+        const double alpha = 0.6 - 0.25 * near, beta = 0.2 - 0.14 * near;
+        const int64_t t_arr = t_now + int64_t(kUartS * 1e9);
+        double gp[2] = {0, 0}, ga[2] = {0, 0}, dummy;
+        const bool have_g = link.goal_at(fr.view.t_sof_ns - int64_t(comp_lag[0] * 1e9), &gp[0], &dummy) &&
+                            link.goal_at(fr.view.t_sof_ns - int64_t(comp_lag[1] * 1e9), &dummy, &gp[1]) &&
+                            link.goal_at(t_arr, &ga[0], &ga[1]);
+        if (have_g) {
+          const double sg[2] = {gsign.pan, gsign.tilt};
+          int16_t* e_out[2] = {&la_tx.err_pan, &la_tx.err_tilt};
+          int16_t* r_out[2] = {&la_tx.rate_pan, &la_tx.rate_tilt};
+          for (int i = 0; i < 2; ++i) {
+            if (raw_ok) abs_trk[i].update(fr.view.t_sof_ns, raw_e[i] + goal_to_rad(gp[i], sg[i]), alpha, beta);
+            if (!abs_trk[i].ok()) { *e_out[i] = 0; *r_out[i] = 0; continue; }
+            const int64_t t_use = t_arr + int64_t((comp_lag[i] + args.link_lead_ms * 1e-3) * 1e9);
+            const double x = abs_trk[i].at(t_use, kFfDeadband, kFfMax, 0.25, 0.15);
+            const double v = abs_trk[i].rate(t_now, kFfDeadband, kFfMax, 0.25);
+            const double err = x - goal_to_rad(ga[i], sg[i]);
+            *e_out[i] = int16_t(std::clamp(std::lround(err * kCountsPerRad * LINK_ERR_SCALE), -16L * 700, 16L * 700));
+            *r_out[i] = int16_t(std::clamp(std::lround(ff_eff * v * kCountsPerRad), -3400L, 3400L));
+          }
+          la_tx.flags = uint8_t((la_tx.flags & ~LINK_F_RATE_FF) | LINK_F_SELF_COMP | (ff_eff > 0 ? LINK_F_RATE_FF : 0));
+        }
+      } else if (!args.aim_best) {
+        abs_id = -1;
+      }
       if (tune_axis < 0 && op.mode() == OpMode::AUTO && !op.estopped()) {
         const bool following = la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT;
         if (following) t_last_follow = t_now;
@@ -720,7 +772,7 @@ int main(int argc, char** argv) {
           char t[200];
           std::snprintf(t, sizeof t, "t=%.3f gains k_pan %.2f k_tilt %.2f d %.1f db %.2f/%.2f hold %.0f lead %.0f comp %d ff %.0f sched %d near %.2f box %.1f aim %s",
                         now_ns() * 1e-9, k_eff[0], k_eff[1], d_eff, args.db_pan_deg, args.db_tilt_deg,
-                        args.hold_frac * 100.0, args.link_lead_ms, int(args.comp), ff_eff * 100.0, int(args.sched), near, box_deg, args.aim_raw ? "raw" : "filter");
+                        args.hold_frac * 100.0, args.link_lead_ms, int(args.comp), ff_eff * 100.0, int(args.sched), near, box_deg, args.aim_best ? "best" : args.aim_raw ? "raw" : "filter");
           log.note(t);
         }
         gain_dirty = false;
@@ -906,9 +958,9 @@ int main(int argc, char** argv) {
               return std::string(x);
             };
             std::snprintf(b, sizeof b,
-                          "\"ctl\":{\"aim_raw\":%s,\"comp\":%s,\"ff\":%.0f,\"sched\":%s,\"k_eff_pan\":%.2f,\"k_eff_tilt\":%.2f,\"pipe_ms\":%.1f,"
+                          "\"ctl\":{\"aim_raw\":%s,\"aim_best\":%s,\"comp\":%s,\"ff\":%.0f,\"sched\":%s,\"k_eff_pan\":%.2f,\"k_eff_tilt\":%.2f,\"pipe_ms\":%.1f,"
                           "\"tau_ms\":%.1f,\"tune\":\"%s\",\"rms_pan\":%.3f,\"rms_tilt\":%.3f,\"near\":%.2f,\"box_deg\":%.1f,\"res\":[",
-                          args.aim_raw ? "true" : "false", args.comp ? "true" : "false", args.ff * 100.0, args.sched ? "true" : "false", k_sent[0], k_sent[1],
+                          args.aim_raw ? "true" : "false", args.aim_best ? "true" : "false", args.comp ? "true" : "false", args.ff * 100.0, args.sched ? "true" : "false", k_sent[0], k_sent[1],
                           sched.pipe_s() * 1e3, sched.tau_s() * 1e3, tune_axis == 0 ? "pan" : tune_axis == 1 ? "tilt" : "idle",
                           std::sqrt(ms_err[0]) * 180 / M_PI, std::sqrt(ms_err[1]) * 180 / M_PI, near, box_deg);
             j += b;

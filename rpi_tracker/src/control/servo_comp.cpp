@@ -173,6 +173,28 @@ bool TargetRate::rate(double* r) const {
   return true;
 }
 
+void AbsTrack::update(int64_t t_ns, double z, double alpha, double beta) {
+  if (!init_) { init_ = true; t_ = t_ns; x_ = z; v_ = 0; return; }
+  const double dt = (t_ns - t_) * 1e-9;
+  if (dt <= 0) return;
+  if (dt > 0.5) { t_ = t_ns; x_ = z; v_ = 0; return; }   // long gap: restart, old rate is meaningless
+  const double xp = x_ + v_ * dt;
+  const double r = z - xp;
+  x_ = xp + alpha * r;
+  v_ += beta / dt * r;
+  t_ = t_ns;
+}
+
+double AbsTrack::rate(int64_t now_ns, double v_db, double v_max, double max_age_s) const {
+  if (!init_ || (now_ns - t_) * 1e-9 > max_age_s || std::abs(v_) < v_db) return 0.0;
+  return std::clamp(v_, -v_max, v_max);
+}
+
+double AbsTrack::at(int64_t t_ns, double v_db, double v_max, double max_age_s, double max_h_s) const {
+  const double h = std::clamp((t_ns - t_) * 1e-9, 0.0, max_h_s);
+  return x_ + rate(t_ns, v_db, v_max, max_age_s) * h;
+}
+
 void LatencySched::update(double pipe_s) {
   if (!(pipe_s > 0 && pipe_s < 1.0)) return;
   if (!have_) { ema_ = pipe_s; have_ = true; }

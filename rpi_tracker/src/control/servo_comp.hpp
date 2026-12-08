@@ -117,6 +117,28 @@ class TargetRate {
   int n_ = 0, head_ = 0;
 };
 
+// Absolute-bearing alpha-beta tracker, one axis ("Best" aim, 2026-12-08). Input: the raw measured
+// bearing of the target in the base frame (camera angle + gimbal angle at the same capture time),
+// so the gimbal's own motion cancels before filtering and the filter only ever sees the target.
+// That keeps the estimator OUT of the feedback loop (the IMM on the camera-relative angle is inside
+// it). Output: position / rate at any time, with the rate deadband and cap used for prediction and
+// feed-forward. After max_age without a measurement the rate is dropped (target held, not chased).
+class AbsTrack {
+ public:
+  void reset() { init_ = false; }
+  bool ok() const { return init_; }
+  void update(int64_t t_ns, double z, double alpha, double beta);
+  // rate used for prediction / feed-forward: 0 below v_db, clamped to +-v_max, 0 when stale
+  double rate(int64_t now_ns, double v_db, double v_max, double max_age_s) const;
+  // position at t (prediction from the last update with the gated rate, horizon capped)
+  double at(int64_t t_ns, double v_db, double v_max, double max_age_s, double max_h_s) const;
+
+ private:
+  bool init_ = false;
+  int64_t t_ = 0;
+  double x_ = 0, v_ = 0;
+};
+
 // Keeps K * tau constant: K_eff = K * clamp(tau_ref / tau_now, 0.5, 1). tau = vision latency (EMA)
 // + the rest of the loop (UART, STM32, servo), measured by RelayTune or a default.
 class LatencySched {

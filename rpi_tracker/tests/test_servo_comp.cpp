@@ -144,3 +144,21 @@ TEST(target_rate_cancels_gimbal_motion) {
   tm.add(int64_t(2e9), 0);
   CHECK(!tm.rate(&r));
 }
+
+TEST(abs_track_follows_ramp_and_stops) {
+  AbsTrack a;
+  const double dt = 1 / 60.0;
+  int k = 0;
+  double t = 0;
+  auto meas = [&](double truth) { const double n = ((k++ % 3) - 1) * 0.15 * kDeg; return truth + n; };
+  for (; t < 1.0; t += dt) a.update(int64_t(t * 1e9), meas(20 * kDeg * t), 0.5, 0.1);   // 20 deg/s ramp
+  double v = a.rate(int64_t(t * 1e9), 2 * kDeg, 60 * kDeg, 0.25);
+  CHECK_NEAR(v / kDeg, 20.0, 2.0);
+  CHECK_NEAR(a.at(int64_t((t + 0.1) * 1e9), 2 * kDeg, 60 * kDeg, 0.25, 0.15) / kDeg, 20 * (t + 0.1) - 20 * dt, 0.6);
+  const double stop = 20 * t;
+  for (double t2 = t; t2 < t + 0.6; t2 += dt) a.update(int64_t(t2 * 1e9), meas(stop * kDeg), 0.5, 0.1);   // target stops
+  v = a.rate(int64_t((t + 0.6) * 1e9), 2 * kDeg, 60 * kDeg, 0.25);
+  CHECK(std::abs(v) < 2 * kDeg + 1e-9);               // rate decayed under the deadband
+  // stale: no measurement for 0.3 s -> no rate, position held
+  CHECK(a.rate(int64_t((t + 0.95) * 1e9), 2 * kDeg, 60 * kDeg, 0.25) == 0.0);
+}

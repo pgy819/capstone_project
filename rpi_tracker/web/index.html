@@ -292,7 +292,7 @@ details.adv[open] summary::before { transform: rotate(90deg); }
       <h2>Tuning <small>applied live</small></h2>
       <div class="btnrow" style="margin-top:0"><button class="primary" id="ct-tune" title="Relay test: measures the loop delay and sets K (hold the target still)">Auto-tune · hold phone still</button></div>
       <p class="sub" id="ct-res" style="margin:8px 0 4px">Not tuned yet</p>
-      <div class="line"><span class="k">Aim from</span><div class="seg" id="ct-aim"><button data-v="filter">Filter (IMM)</button><button data-v="raw">Raw box</button></div></div>
+      <div class="line"><span class="k">Aim from</span><div class="seg" id="ct-aim"><button data-v="filter">Filter (IMM)</button><button data-v="raw">Raw box</button><button data-v="best">Best</button></div></div>
       <div class="line"><span class="k">Delay compensation <span class="sub" id="ct-comp-s">off</span></span><button class="toggle g" id="ct-comp" aria-label="Delay compensation" title="Removes the gimbal's own motion from the delayed camera error (stops running past a target)"></button></div>
       <div class="line"><span class="k">Latency schedule <span class="sub" id="ct-sched-s">–</span></span><button class="toggle g" id="ct-sched" aria-label="Latency schedule" title="Lowers K when the vision gets slower (keeps K x delay constant)"></button></div>
       <div class="slider"><div class="t"><span>Feed-forward <span class="sub">(target speed, 0 = off)</span></span><b><span id="ct-ff-v">–</span><small>%</small></b></div><input type="range" id="ct-ff" min="0" max="100" step="10" aria-label="Feed-forward"></div>
@@ -535,7 +535,8 @@ function onStatus(s) {
   // delay compensation / auto-tune
   if (s.ctl) {
     const c = s.ctl;
-    document.querySelectorAll("#ct-aim button").forEach((b) => b.classList.toggle("on", (b.dataset.v === "raw") === !!c.aim_raw));
+    const aimNow = c.aim_best ? "best" : c.aim_raw ? "raw" : "filter";
+    document.querySelectorAll("#ct-aim button").forEach((b) => b.classList.toggle("on", b.dataset.v === aimNow));
     $("ct-comp").classList.toggle("on", !!c.comp);
     $("ct-comp-s").textContent = c.comp ? "on" : "off";
     $("ct-sched").classList.toggle("on", !!c.sched);
@@ -728,7 +729,11 @@ slider("tk-hold", "Hold zone", " %", (v) => ({ cmd: "tune", hold: v }));
 slider("cam-exp", "Exposure", " µs", (v) => ({ cmd: "cam", mode: "manual", exp_us: v }));
 slider("cam-gain", "Gain", "", (v) => ({ cmd: "cam", mode: "manual", gain: v }));
 slider("ct-ff", "Feed-forward", " %", (v) => ({ cmd: "ctl", ff: v }));
-document.querySelectorAll("#ct-aim button").forEach((b) => b.onclick = () => cmd({ cmd: "ctl", aim: b.dataset.v }, `Aim from ${b.textContent}`, (s) => s && s.ctl && !!s.ctl.aim_raw === (b.dataset.v === "raw")));
+document.querySelectorAll("#ct-aim button").forEach((b) => b.onclick = () => {
+  const o = { cmd: "ctl", aim: b.dataset.v };
+  if (b.dataset.v === "best") o.preset = "best";   // Best also loads its gains (K 8, FF 30 %, D 1, hold 0)
+  cmd(o, `Aim from ${b.textContent}`, (s) => s && s.ctl && (b.dataset.v === "best" ? !!s.ctl.aim_best : b.dataset.v === "raw" ? !!s.ctl.aim_raw && !s.ctl.aim_best : !s.ctl.aim_raw && !s.ctl.aim_best));
+});
 $("ct-comp").onclick = () => { const on = !(st && st.ctl && st.ctl.comp); cmd({ cmd: "ctl", comp: on ? "on" : "off" }, on ? "Compensation on" : "Compensation off", (s) => s && s.ctl && !!s.ctl.comp === on); };
 $("ct-sched").onclick = () => { const on = !(st && st.ctl && st.ctl.sched); cmd({ cmd: "ctl", sched: on ? "on" : "off" }, on ? "Latency schedule on" : "Latency schedule off", (s) => s && s.ctl && !!s.ctl.sched === on); };
 $("ct-tune").onclick = () => {
