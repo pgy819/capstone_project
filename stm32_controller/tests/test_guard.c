@@ -46,6 +46,35 @@ static void test_deadband_hysteresis(void)
     CHECK(!h.moving && h.below == 0u);
 }
 
+static void test_osc_guard(void)
+{
+    OscGuard_t o;
+    Guard_OscInit(&o);
+    /* tracking a target smoothly: one direction, no trip */
+    float g = 2048.0f;
+    for (int k = 0; k < 2000; k++) { g += 0.5f; CHECK(Guard_OscStep(&o, g, 0.5f) == 0u); }
+    CHECK(o.trips == 0u && o.scale == 1.0f);
+    /* swinging +-10 deg (+-114 steps) at ~1.4 Hz: trips within two cycles, brakes, gain 0.4 */
+    Guard_OscInit(&o);
+    g = 2048.0f;
+    int tripped_at = -1;
+    for (int k = 0; k < 2000 && tripped_at < 0; k++) {
+        const float v = ((k / 180) % 2) ? -1.3f : 1.3f;   /* 180 ticks each way = 234 steps swing */
+        g += v;
+        if (Guard_OscStep(&o, g, v)) { tripped_at = k; }
+    }
+    CHECK(tripped_at > 0 && tripped_at < 900 && o.trips == 1u);
+    CHECK(fabsf(o.scale - 0.4f) < 1e-6f);
+    for (int k = 0; k < (int)OSC_HOLD_TICKS - 1; k++) { CHECK(Guard_OscStep(&o, g, 0.0f) == 1u); }
+    CHECK(Guard_OscStep(&o, g, 0.0f) == 0u || o.hold == 0u);
+    for (int k = 0; k < 3100; k++) { (void)Guard_OscStep(&o, g, 0.0f); }
+    CHECK(o.scale == 1.0f);
+    /* small jitter (1 deg swings) never trips */
+    Guard_OscInit(&o);
+    g = 2048.0f;
+    for (int k = 0; k < 3000; k++) { const float v = ((k / 20) % 2) ? -0.5f : 0.5f; g += v; CHECK(Guard_OscStep(&o, g, v) == 0u); }
+}
+
 static void test_velocity_accel_limits(void)
 {
     const AxisLimits_t l = Guard_Limits(0, 4095, 300, 3000, 6000);
@@ -153,6 +182,7 @@ int main(void)
     test_read_pos_reply();
     test_limits_and_deadband();
     test_deadband_hysteresis();
+    test_osc_guard();
     test_velocity_accel_limits();
     test_soft_limit_anti_windup();
     test_supervisor();

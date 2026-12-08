@@ -49,6 +49,50 @@ float Guard_DeadbandHyst(DbHyst_t *h, float e, float db, float stop_ratio, uint8
     return h->moving ? Guard_Deadband(e, stop) : 0.0f;
 }
 
+void Guard_OscInit(OscGuard_t *o)
+{
+    o->ext = 0.0f; o->dir = 0; o->n = 0u; o->quiet = 0u; o->hold = 0u; o->scale = 1.0f; o->trips = 0u;
+}
+
+void Guard_OscReset(OscGuard_t *o)
+{
+    o->dir = 0; o->n = 0u; o->quiet = 0u; o->hold = 0u;
+}
+
+uint8_t Guard_OscStep(OscGuard_t *o, float goal, float v_cmd)
+{
+    if (o->hold > 0u) {
+        o->hold--;
+        return 1u;
+    }
+    if (o->scale < 1.0f) {
+        o->scale += OSC_SCALE_RECOVER;
+        if (o->scale > 1.0f) { o->scale = 1.0f; }
+    }
+    const int8_t s = (v_cmd > OSC_VEL_EPS) ? 1 : ((v_cmd < -OSC_VEL_EPS) ? -1 : 0);
+    if (s != 0 && s != o->dir) {
+        if (o->dir != 0) {
+            const float swing = (goal > o->ext) ? (goal - o->ext) : (o->ext - goal);
+            if (swing >= OSC_SWING_MIN_STEPS) {
+                o->n++;
+                o->quiet = 0u;
+            }
+        }
+        o->ext = goal;
+        o->dir = s;
+    }
+    if (o->quiet < 0xFFFFu) { o->quiet++; }
+    if (o->quiet > OSC_QUIET_TICKS) { o->n = 0u; }
+    if (o->n >= OSC_TRIP_N) {
+        o->n = 0u;
+        o->hold = OSC_HOLD_TICKS;
+        o->scale = OSC_SCALE_TRIP;
+        o->trips++;
+        return 1u;
+    }
+    return 0u;
+}
+
 float Guard_AxisStep(AxisState_t *s, const AxisLimits_t *l, float v_cmd, uint8_t braking)
 {
     const float target = braking ? 0.0f : clampf(v_cmd, -l->v_max, l->v_max);

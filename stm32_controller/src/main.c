@@ -85,8 +85,9 @@
 
 /* v4 motion shaping and safety (scenarios I, J; servo_guard.h) */
 #define DEADBAND_PX         3.0f      /* no correction for |pixel error| <= 3 px */
-#define V_MAX_DPS           300.0f    /* goal velocity limit */
-#define A_MAX_DPS2          3000.0f   /* goal acceleration limit while following */
+#define V_MAX_DPS           180.0f    /* goal velocity limit (300 until 12-08: swings near the camera
+                                         cable's limit; 12-08 tests track at <= 60 deg/s) */
+#define A_MAX_DPS2          1500.0f   /* goal acceleration limit while following (was 3000) */
 #define A_BRAKE_DPS2        6000.0f   /* deceleration to a stop on HOLD (no coasting on the last velocity) */
 #define COMM_TORQUE_OFF_LIMIT 5000u   /* 10 s without packets: torque off (Pi gone) */
 #define RAMP_TICKS          500u      /* 1 s of slow motion after the torque comes back */
@@ -144,6 +145,8 @@ static DbHyst_t hy_tilt = { 0u, 0u };
 #define RATE_FF_MAX       3400.0f /* count/s, = STS_DEFAULT_SPEED */
 static float    g0_pan = 0.0f, g0_tilt = 0.0f;   /* goals when the last frame arrived */
 static uint16_t pkt_age = 0u;                    /* ticks since the last frame */
+static OscGuard_t osc_pan, osc_tilt;             /* oscillation guard (servo_guard.h) */
+static volatile uint32_t g_osc_trips = 0u;       /* reported on the VCP console by the main loop */
 static uint8_t  comp_armed = 0u;                 /* 0: latch g0 on the next follow tick (after HOLD, jog, ...) */
 static float   d_ex_lpf = 0.0f;
 static float   d_ey_lpf = 0.0f;
@@ -291,6 +294,8 @@ int main(void)
 
     lim_pan  = Guard_Limits(PAN_MIN, PAN_MAX, V_MAX_DPS, A_MAX_DPS2, A_BRAKE_DPS2);
     lim_tilt = Guard_Limits(TILT_MIN, TILT_MAX, V_MAX_DPS, A_MAX_DPS2, A_BRAKE_DPS2);
+    Guard_OscInit(&osc_pan);
+    Guard_OscInit(&osc_tilt);
     Guard_Init(&g_guard);
 
 #ifdef RCWS_STAGE2
@@ -307,6 +312,15 @@ int main(void)
     while (1) {
         Protocol_Poll();    /* drain USART6 DMA ring -> packet v2 frame finder */
         Estop_Task();
+        {   /* oscillation guard report (VCP) */
+            static uint32_t osc_seen = 0u;
+            const uint32_t n = g_osc_trips;
+            if (n != osc_seen) {
+                osc_seen = n;
+                static const char m[] = "OSC GUARD: gimbal swinging -> braked 0.5 s, gain x0.4 (recovers in 6 s)\r\n";
+                (void)HAL_UART_Transmit(&huart2, (uint8_t *)m, (uint16_t)(sizeof(m) - 1u), 20u);
+            }
+        }
         Status_Task();      /* 50 Hz uplink */
         Led_Task();
 #ifdef RCWS_STAGE2
@@ -399,6 +413,8 @@ static void Servo_ControlStep(void)
         Guard_DeadbandHystReset(&hy_pan);
         Guard_DeadbandHystReset(&hy_tilt);
         comp_armed = 0u;
+        Guard_OscReset(&osc_pan);
+        Guard_OscReset(&osc_tilt);
     }
     if (st == GUARD_TORQUE_OFF || st == GUARD_ESTOP) {
         /* limp: the goal is not moved; repeat the torque-off frame (a busy bus skips one) */
@@ -460,6 +476,8 @@ static void Servo_ControlStep(void)
         Guard_DeadbandHystReset(&hy_pan);
         Guard_DeadbandHystReset(&hy_tilt);
         comp_armed = 0u;
+        Guard_OscReset(&osc_pan);
+        Guard_OscReset(&osc_tilt);
     } else if (st == GUARD_RUN) {
         /* 4. Multi-rate incremental PD (velocity request in steps/tick). */
         if (new_flag) {
@@ -513,6 +531,12 @@ static void Servo_ControlStep(void)
         /* feed-forward: same sign convention as JOG (+right, +up) */
         v_pan  += DIR_PAN  * r_pan  * GUARD_TICK_S;
         v_tilt += -DIR_TILT * r_tilt * GUARD_TICK_S;
+        /* oscillation guard: brake and cut the gain of an axis that keeps swinging back and forth */
+        v_pan  *= osc_pan.scale;
+        v_tilt *= osc_tilt.scale;
+        if (Guard_OscStep(&osc_pan, ax_pan.goal, v_pan))    { v_pan = 0.0f; }
+        if (Guard_OscStep(&osc_tilt, ax_tilt.goal, v_tilt)) { v_tilt = 0.0f; }
+        g_osc_trips = osc_pan.trips + osc_tilt.trips;
     }
 
     /* 5. Velocity / acceleration limits, soft position limits with anti-windup; HOLD brakes to a stop. */

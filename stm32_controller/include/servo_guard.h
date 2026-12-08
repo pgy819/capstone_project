@@ -63,6 +63,34 @@ typedef struct {
     uint8_t below;            /* consecutive frames under the stop threshold */
 } DbHyst_t;
 
+/**
+ * Oscillation guard, per axis (field 2026-12-08: a phone at 15-20 cm made the gimbal swing hard enough
+ * to fear for the camera cable). Watches the commanded goal: when it reverses direction
+ * OSC_TRIP_N times within quiet gaps of < OSC_QUIET_TICKS, each swing at least OSC_SWING_MIN_STEPS,
+ * it brakes the axis for OSC_HOLD_TICKS and cuts that axis' gain to OSC_SCALE_TRIP, which then
+ * recovers to 1 over about 6 s. Independent of the Pi: works even with wrong gains from the web.
+ * Call once per tick while following; returns 1 while braking (command zero velocity).
+ */
+#define OSC_SWING_MIN_STEPS  34.0f    /* 3 deg */
+#define OSC_VEL_EPS          0.05f    /* steps/tick (~2 deg/s): below = not moving */
+#define OSC_QUIET_TICKS      400u     /* 0.8 s without a reversal: count restarts */
+#define OSC_TRIP_N           4u       /* reversals = two full swings */
+#define OSC_HOLD_TICKS       250u     /* 0.5 s braking */
+#define OSC_SCALE_TRIP       0.4f
+#define OSC_SCALE_RECOVER    0.0002f  /* per tick: 0.4 -> 1 in 3000 ticks (6 s) */
+typedef struct {
+    float    ext;          /* goal at the last reversal [steps] */
+    int8_t   dir;          /* -1 / 0 / +1 */
+    uint8_t  n;            /* reversals counted */
+    uint16_t quiet;        /* ticks since the last counted reversal */
+    uint16_t hold;         /* braking ticks left */
+    float    scale;        /* gain multiplier, 1 = normal */
+    uint32_t trips;
+} OscGuard_t;
+void    Guard_OscInit(OscGuard_t *o);
+void    Guard_OscReset(OscGuard_t *o);   /* not following (jog, hold, ...): forget the swing count */
+uint8_t Guard_OscStep(OscGuard_t *o, float goal, float v_cmd);
+
 float Guard_DeadbandHyst(DbHyst_t *h, float e, float db, float stop_ratio, uint8_t dwell, uint8_t new_frame);
 static inline void Guard_DeadbandHystReset(DbHyst_t *h) { h->moving = 0u; h->below = 0u; }
 
