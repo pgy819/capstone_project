@@ -173,13 +173,33 @@ Icon=camera-web
 Exec=sh -c 'B=$(command -v chromium-browser || command -v chromium || command -v firefox); exec "$B" --user-data-dir="$HOME/.config/rcws-screen" --no-first-run --start-maximized --app=http://localhost:8080/'
 Terminal=false
 EOS
-cat > "$DESK/rcws-show.desktop" <<'EOS'
+# exhibition page, one click: starts tracking through the launcher if it is not running yet
+cat > "$DEST/show.sh" <<'EOS'
+#!/usr/bin/env bash
+export DISPLAY=${DISPLAY:-:0}
+[ -z "${WAYLAND_DISPLAY:-}" ] && [ -S "/run/user/$(id -u)/wayland-0" ] && export WAYLAND_DISPLAY=wayland-0
+B=$(command -v chromium-browser || command -v chromium || command -v firefox || true)
+[ -n "$B" ] || { echo "no browser"; exit 1; }
+if ! curl -s -o /dev/null http://localhost:8080/show; then
+  for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:8000/ && break; sleep 1; done
+  curl -s -X POST http://localhost:8000/start >/dev/null
+  for i in $(seq 1 60); do curl -s -o /dev/null http://localhost:8080/show && break; sleep 1; done
+fi
+URL=http://localhost:8080/show
+case "$B" in
+  *firefox) exec "$B" --kiosk "$URL" ;;
+  *) exec "$B" --user-data-dir="$HOME/.config/rcws-show" --no-first-run --noerrdialogs \
+          --disable-session-crashed-bubble --password-store=basic --start-fullscreen --app="$URL" ;;
+esac
+EOS
+chmod +x "$DEST/show.sh"
+cat > "$DESK/rcws-show.desktop" <<EOS
 [Desktop Entry]
 Type=Application
 Name=RCWS 전시 화면
-Comment=http://localhost:8080/show (tracking must be running; F11 full screen)
+Comment=http://localhost:8080/show (starts tracking if needed; F11 leaves full screen)
 Icon=video-display
-Exec=sh -c 'B=$(command -v chromium-browser || command -v chromium || command -v firefox); exec "$B" --user-data-dir="$HOME/.config/rcws-screen" --no-first-run --start-fullscreen --app=http://localhost:8080/show'
+Exec=$DEST/show.sh
 Terminal=false
 EOS
 chmod +x "$DESK/rcws-launcher.desktop" "$DESK/rcws-operator.desktop" "$DESK/rcws-show.desktop"
