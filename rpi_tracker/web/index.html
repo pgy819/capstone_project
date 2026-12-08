@@ -292,7 +292,7 @@ details.adv[open] summary::before { transform: rotate(90deg); }
       <h2>Tuning <small>applied live</small></h2>
       <div class="btnrow" style="margin-top:0"><button class="primary" id="ct-tune" title="Relay test: measures the loop delay and sets K (hold the target still)">Auto-tune · hold phone still</button></div>
       <p class="sub" id="ct-res" style="margin:8px 0 4px">Not tuned yet</p>
-      <div class="line"><span class="k">Aim from</span><div class="seg" id="ct-aim"><button data-v="filter">Filter (IMM)</button><button data-v="raw">Raw box</button><button data-v="best">Best</button></div></div>
+      <div class="line"><span class="k">Aim from</span><div class="seg" id="ct-aim"><button data-v="best">Best</button></div></div>
       <div class="line"><span class="k">Delay compensation <span class="sub" id="ct-comp-s">off</span></span><button class="toggle g" id="ct-comp" aria-label="Delay compensation" title="Removes the gimbal's own motion from the delayed camera error (stops running past a target)"></button></div>
       <div class="line"><span class="k">Latency schedule <span class="sub" id="ct-sched-s">–</span></span><button class="toggle g" id="ct-sched" aria-label="Latency schedule" title="Lowers K when the vision gets slower (keeps K x delay constant)"></button></div>
       <div class="slider"><div class="t"><span>Feed-forward <span class="sub">(target speed, 0 = off)</span></span><b><span id="ct-ff-v">–</span><small>%</small></b></div><input type="range" id="ct-ff" min="0" max="100" step="10" aria-label="Feed-forward"></div>

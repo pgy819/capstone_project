@@ -74,14 +74,14 @@ struct Args {
   bool comp = false;
   // field 2026-12-08 (K 6, 17 deg/s stop-go): FF 50 % cuts the lag 169 -> 92 ms (pan) / 171 -> 102 ms
   // (tilt) for 0.1 / 0.4 deg overshoot; 70 % and up overshoots 0.7-2.4 deg (rate x delay).
-  double ff = 0.5;
+  double ff = 0.3;   // Best default (12-08)
   bool sched = true;
   // aim source (web: live). "filter": the estimator's prediction of the relative angle (IMM, as
   // tuned 12-07). "raw": the measured box centre of this frame, lightly smoothed (EMA, like the team
   // code's alpha filter), no prediction. The IMM was chosen on open-loop logs (camera fixed); in the
   // closed loop it also sees the gimbal's own motion. Raw is the A/B check for that (12-08).
   bool aim_raw = false;
-  bool aim_best = false;   // "Best": absolute alpha-beta + Smith + feed-forward (see below)
+  bool aim_best = true;    // default since 12-08 (field comparison); // "Best": absolute alpha-beta + Smith + feed-forward (see below)
   double raw_alpha = 0.5;
   std::string web_root = "web";        // operator web page (index.html) served with --preview
   double jog_dps = 20;                 // web jog rate at full deflection
