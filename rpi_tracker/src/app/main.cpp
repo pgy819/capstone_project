@@ -291,7 +291,8 @@ int main(int argc, char** argv) {
   // Very close (field 2026-12-08: "a very small K rather than holding still"): past kNearFullDeg the
   // gain keeps falling, to kCloseK of the near value at kCloseFullDeg (phone ~10 cm from the lens):
   // K 6 -> 3 at 35 deg -> about 0.9 at 60 deg and beyond. Still follows, never fast.
-  constexpr double kCloseFullDeg = 60.0, kCloseK = 0.3;
+  // kCloseK 0.3 -> 0.43 (field 12-08, servo P 64): +0.5 K at 60 deg and beyond (1.1 -> 1.6).
+  constexpr double kCloseFullDeg = 60.0, kCloseK = 0.43;
   double close_ = 0.0;
   // Demo safety: with no target for kIdleHomeS the gimbal returns slowly to the front instead of
   // resting at an extreme angle for hours.
