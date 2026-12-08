@@ -23,6 +23,7 @@ Servo internal position loop (EEPROM 21 P, 22 D, 23 I; RAM 41 acceleration) — 
   python sts_tool.py regs   --port COM5 2 1            P/D/I, startup force, dead zone, acc, speed
   python sts_tool.py backup --port COM5 2 1            all EEPROM 0..39 + RAM 40..48 -> sts_backup_<time>.json
   python sts_tool.py setpid --port COM5 2 40 32        ID 2: P 40, D 32 (I unchanged) -> EEPROM, verified
+  python sts_tool.py step   --port COM5 2 1            servo-only step response (+-4.4 deg x5): dead/t50/t90
   python sts_tool.py setacc --port COM5 2 0            RAM acceleration (lost at power-off)
   python sts_tool.py restore --port COM5 sts_backup_<time>.json    P/D/I/startup/dead zone back
   EEPROM writes need torque OFF: the servo goes limp for a moment -> hold the tilt head by hand.
@@ -330,6 +331,43 @@ def cmd_restore(a):
     print("done. Torque is OFF; power-cycle or restart the STM32.")
 
 
+def cmd_step(a):
+    """Servo-only step response (no camera, no STM32): goal +amp then back, position polled as fast as
+    the bus allows. dead = first 2-step move, t50/t90 = 50/90 % of the step, over = overshoot [steps]."""
+    import statistics as st
+    bus = Bus(a.port)
+    spd = max(100, min(a.speed, 3400))
+    for sid in a.ids:
+        _need(bus, sid)
+        p0 = _rd(bus, sid, ADDR_POS, 2)
+        if p0 is None or not (200 <= p0 <= 3895):
+            sys.exit(f"ID {sid}: position {p0} too close to the 0/4095 seam")
+        goal = lambda g: bus.write(sid, ADDR_GOAL, [g & 0xFF, g >> 8, 0, 0, spd & 0xFF, spd >> 8])
+        goal(p0); time.sleep(0.02)
+        bus.write(sid, ADDR_TORQUE, [1]); time.sleep(0.4)
+        res = []
+        for k in range(a.n * 2):
+            frm = p0 if k % 2 == 0 else p0 + a.amp
+            to = p0 + a.amp if k % 2 == 0 else p0
+            sgn = 1 if to > frm else -1
+            tr = []
+            t0 = time.perf_counter()
+            goal(to)
+            while time.perf_counter() - t0 < 0.35:
+                q = bus.read(sid, ADDR_POS, 2)
+                if q is not None:
+                    tr.append((time.perf_counter() - t0, (q[0] | q[1] << 8) & 0x7FFF))
+            time.sleep(0.25)
+            mv = [(t, (x - frm) * sgn) for t, x in tr]
+            f = lambda lvl: next((t * 1e3 for t, d in mv if d >= lvl), float("nan"))
+            res.append((f(2), f(0.5 * a.amp), f(0.9 * a.amp), max(d for _, d in mv) - a.amp, len(tr)))
+        med = [st.median(r[i] for r in res) for i in range(5)]
+        print(f"  ID {sid} P {_rd(bus, sid, 21, 1)} D {_rd(bus, sid, 22, 1)}: step {a.amp} steps ({a.amp * 360 / 4096:.1f} deg) x{len(res)}"
+              f"  dead {med[0]:.0f} ms  t50 {med[1]:.0f} ms  t90 {med[2]:.0f} ms  overshoot {med[3]:+.0f} steps"
+              f"  (t50 min/max {min(r[1] for r in res):.0f}/{max(r[1] for r in res):.0f}, {med[4]:.0f} samples)")
+    print("torque stays ON (holding).")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -359,6 +397,9 @@ def main():
     x.add_argument("acc", type=int); x.set_defaults(fn=cmd_setacc)
     o = sub.add_parser("restore"); o.add_argument("--port", required=True); o.add_argument("file")
     o.set_defaults(fn=cmd_restore)
+    z = sub.add_parser("step"); z.add_argument("--port", required=True); z.add_argument("ids", type=int, nargs="+")
+    z.add_argument("--amp", type=int, default=50); z.add_argument("--n", type=int, default=5)
+    z.add_argument("--speed", type=int, default=3400); z.set_defaults(fn=cmd_step)
     a = ap.parse_args()
     a.fn(a)
 
