@@ -259,9 +259,19 @@ int main(int argc, char** argv) {
   int64_t tune_goal_t = 0;
   LatencySched sched;
   TargetRate trate[2];                   // absolute target rate per axis (feed-forward)
+  // Near / far handling (field 2026-12-08: a phone at 15-20 cm made the gimbal oscillate hard while
+  // locking on, 60 cm and more was fine). The closer the target, the more of the loop gets worse at
+  // once: the camera sits off the rotation axes so the image moves more than the gimbal turned
+  // (parallax raises the loop gain), the box centre jitters by several degrees, frames take longer to
+  // process, and the box gets cut by the image edge. One continuous schedule on the angular box size:
+  //   far  (box <= kNearFromDeg): gains as tuned
+  //   near (box >= kNearFullDeg): K x kNearK, D x kNearD, no feed-forward
+  // linear in between (no switching point to chatter on), box size smoothed over ~0.3 s.
+  constexpr double kNearFromDeg = 15.0, kNearFullDeg = 35.0, kNearK = 0.5, kNearD = 0.3;
+  double box_deg = 0.0, near = 0.0;
   constexpr double kFfDeadband = 2.0 * M_PI / 180;   // still target: no drift from box jitter
   constexpr double kFfMax = 60.0 * M_PI / 180;       // never feed more than 60 deg/s
-  double k_sent[2] = {0, 0};
+  double k_sent[2] = {0, 0}, d_sent = 0;
   double ms_err[2] = {0, 0};            // mean-square tracking error (raw camera angle, ~3 s window)
   int64_t t_err_prev = 0;
   uint8_t gain_seq = 0;
@@ -475,6 +485,19 @@ int main(int argc, char** argv) {
           raw_ok = true;
         }
       }
+      // near / far schedule from the angular size of the locked target's box
+      bool edge_x = false, edge_y = false;
+      if (raw_ok) {
+        if (const auto bx = per.target_box()) {
+          const double sz = std::max(bx->w, bx->h) / std::max(1.0, cam.fx()) * 180 / M_PI;
+          box_deg = box_deg > 0 ? box_deg + 0.15 * (sz - box_deg) : sz;
+          const float m = 4.f;   // box touching the image edge: its centre is not the target centre
+          edge_x = bx->x <= m || bx->x + bx->w >= fr.view.main_w - m;
+          edge_y = bx->y <= m || bx->y + bx->h >= fr.view.main_h - m;
+        }
+      }
+      near = std::clamp((box_deg - kNearFromDeg) / (kNearFullDeg - kNearFromDeg), 0.0, 1.0);
+      const double ff_eff = args.ff * (1.0 - near);
       // absolute target bearing per axis at the capture time (feed-forward rate, TargetRate)
       if (raw_ok) {
         double gp0, gp1, dummy;
@@ -543,7 +566,7 @@ int main(int argc, char** argv) {
       // ---- self-motion compensation + feed-forward (Smith-type, needs the STATUS goal history)
       // feed-forward works on its own (comp off: the camera error is sent as is, only the target rate
       // is added); the gimbal signs it needs were confirmed by 20+ Auto-tune runs on 12-07 (scale > 0)
-      if (tune_axis < 0 && (args.comp || args.ff > 0) && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
+      if (tune_axis < 0 && (args.comp || ff_eff > 0) && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
         const EstState es = per.estimate(fr.view.t_sof_ns);
         const int64_t t_arr = t_now + int64_t(kUartS * 1e9);
         double gp[2], gr[2], ga[2], dummy, cps[2], dcps;
@@ -567,23 +590,29 @@ int main(int argc, char** argv) {
             ci.goal_arr = goal_to_rad(ga[i], sg[i]);
             ci.horizon_s = (t_arr - fr.view.t_sof_ns) * 1e-9 + comp_lag[i] + args.link_lead_ms * 1e-3;
             ci.extrap = predict ? 0.5 : 1.0;
-            ci.ff = predict ? 0.0 : args.ff;
+            ci.ff = predict ? 0.0 : ff_eff;
             CompOut co = compute_comp(ci);
             // feed-forward from the raw absolute bearing (TargetRate), not from rel_d + g_d (that
             // pair let the gimbal's own acceleration feed back as target motion: swings, 12-08)
             double vt = 0;
             const bool have_rate = trate[i].rate(&vt);
-            co.rate = (have_rate && !predict && std::abs(vt) >= kFfDeadband) ? args.ff * std::clamp(vt, -kFfMax, kFfMax) : 0.0;
+            co.rate = (have_rate && !predict && std::abs(vt) >= kFfDeadband) ? ff_eff * std::clamp(vt, -kFfMax, kFfMax) : 0.0;
             if (args.comp) *e_out[i] = int16_t(std::clamp(std::lround(co.err * kCountsPerRad * LINK_ERR_SCALE), -16L * 700, 16L * 700));
             *r_out[i] = int16_t(std::clamp(std::lround(co.rate * kCountsPerRad), -3400L, 3400L));
           }
-          la_tx.flags = uint8_t(la_tx.flags | (args.comp ? LINK_F_SELF_COMP : 0) | (args.ff > 0 ? LINK_F_RATE_FF : 0));
+          la_tx.flags = uint8_t(la_tx.flags | (args.comp ? LINK_F_SELF_COMP : 0) | (ff_eff > 0 ? LINK_F_RATE_FF : 0));
         }
       }
       // size-proportional hold zone (close objects) with start/stop hysteresis, same rule as the
       // STM32 deadband: an axis at rest starts when |err| leaves frac x box size, a moving axis keeps
       // correcting until |err| < kHoldStopRatio x that zone for kHoldStopDwell frames. A hard zone
       // alone made the gimbal park on the zone edge and toggle there on box jitter.
+      if (tune_axis < 0 && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
+        // a box cut by the image edge moves as the gimbal turns even if the target does not:
+        // correct only half of that axis' error until the whole target is in view again
+        if (edge_x) la_tx.err_pan = int16_t(la_tx.err_pan / 2);
+        if (edge_y) la_tx.err_tilt = int16_t(la_tx.err_tilt / 2);
+      }
       if (tune_axis < 0 && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT) && args.hold_frac > 0) {
         if (const auto bx = per.target_box()) {
           const double per_px = kCountsPerRad * LINK_ERR_SCALE / std::max(1.0, cam.fx());   // 1/16 count per px
@@ -618,8 +647,10 @@ int main(int argc, char** argv) {
       const LinkGain_t* gp = nullptr;
       LinkGain_t gf{};
       // latency schedule (comp off only: with comp the loop no longer sees the vision delay)
-      const double fk = (args.sched && !args.comp) ? sched.factor() : 1.0;
+      const double fk = ((args.sched && !args.comp) ? sched.factor() : 1.0) * (1.0 - (1.0 - kNearK) * near);
+      const double d_eff = args.d_ratio * (1.0 - (1.0 - kNearD) * near);
       const double k_eff[2] = {args.k_pan * fk, args.k_tilt * fk};
+      if (std::abs(d_eff - d_sent) > 0.1 && now_ns() - t_gain_sent > 200000000LL) gain_dirty = true;
       const bool k_moved = (std::abs(k_eff[0] - k_sent[0]) > 0.05 * k_sent[0] || std::abs(k_eff[1] - k_sent[1]) > 0.05 * k_sent[1]) &&
                            now_ns() - t_gain_sent > 200000000LL;
       if (gain_dirty || k_moved || now_ns() - t_gain_sent > 1000000000LL) {
@@ -628,17 +659,18 @@ int main(int argc, char** argv) {
         k_sent[0] = k_eff[0];
         k_sent[1] = k_eff[1];
         gf.seq = gain_seq++;
-        gf.kp_pan = q(kpp); gf.kd_pan = q(kpp * args.d_ratio);
-        gf.kp_tilt = q(kpt); gf.kd_tilt = q(kpt * args.d_ratio);
+        gf.kp_pan = q(kpp); gf.kd_pan = q(kpp * d_eff);
+        gf.kp_tilt = q(kpt); gf.kd_tilt = q(kpt * d_eff);
+        d_sent = d_eff;
         auto db = [](double deg) { return uint8_t(std::clamp(std::lround(deg / 0.0467), 0L, 255L)); };
         gf.db_pan = db(args.db_pan_deg);
         gf.db_tilt = db(args.db_tilt_deg);
         gp = &gf;
         if (log.is_open() && (gain_dirty || k_moved)) {   // K actually in use (incl. latency schedule)
           char t[200];
-          std::snprintf(t, sizeof t, "t=%.3f gains k_pan %.2f k_tilt %.2f d %.1f db %.2f/%.2f hold %.0f lead %.0f comp %d ff %.0f sched %d",
-                        now_ns() * 1e-9, k_eff[0], k_eff[1], args.d_ratio, args.db_pan_deg, args.db_tilt_deg,
-                        args.hold_frac * 100.0, args.link_lead_ms, int(args.comp), args.ff * 100.0, int(args.sched));
+          std::snprintf(t, sizeof t, "t=%.3f gains k_pan %.2f k_tilt %.2f d %.1f db %.2f/%.2f hold %.0f lead %.0f comp %d ff %.0f sched %d near %.2f box %.1f",
+                        now_ns() * 1e-9, k_eff[0], k_eff[1], d_eff, args.db_pan_deg, args.db_tilt_deg,
+                        args.hold_frac * 100.0, args.link_lead_ms, int(args.comp), ff_eff * 100.0, int(args.sched), near, box_deg);
           log.note(t);
         }
         gain_dirty = false;
@@ -825,10 +857,10 @@ int main(int argc, char** argv) {
             };
             std::snprintf(b, sizeof b,
                           "\"ctl\":{\"comp\":%s,\"ff\":%.0f,\"sched\":%s,\"k_eff_pan\":%.2f,\"k_eff_tilt\":%.2f,\"pipe_ms\":%.1f,"
-                          "\"tau_ms\":%.1f,\"tune\":\"%s\",\"rms_pan\":%.3f,\"rms_tilt\":%.3f,\"res\":[",
+                          "\"tau_ms\":%.1f,\"tune\":\"%s\",\"rms_pan\":%.3f,\"rms_tilt\":%.3f,\"near\":%.2f,\"box_deg\":%.1f,\"res\":[",
                           args.comp ? "true" : "false", args.ff * 100.0, args.sched ? "true" : "false", k_sent[0], k_sent[1],
                           sched.pipe_s() * 1e3, sched.tau_s() * 1e3, tune_axis == 0 ? "pan" : tune_axis == 1 ? "tilt" : "idle",
-                          std::sqrt(ms_err[0]) * 180 / M_PI, std::sqrt(ms_err[1]) * 180 / M_PI);
+                          std::sqrt(ms_err[0]) * 180 / M_PI, std::sqrt(ms_err[1]) * 180 / M_PI, near, box_deg);
             j += b;
             j += res(tune_res[0]) + "," + res(tune_res[1]) + "]},";
           }
