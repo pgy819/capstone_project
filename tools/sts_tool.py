@@ -19,6 +19,14 @@ two masters on one bus garble each other. Servo power on.
   python sts_tool.py center --port COM5 1      present position becomes 2048 (= the front), kept
                                                after power-off. Torque goes off first.
 
+Servo internal position loop (EEPROM 21 P, 22 D, 23 I; RAM 41 acceleration) — tuning 2026-12-08:
+  python sts_tool.py regs   --port COM5 2 1            P/D/I, startup force, dead zone, acc, speed
+  python sts_tool.py backup --port COM5 2 1            all EEPROM 0..39 + RAM 40..48 -> sts_backup_<time>.json
+  python sts_tool.py setpid --port COM5 2 40 32        ID 2: P 40, D 32 (I unchanged) -> EEPROM, verified
+  python sts_tool.py setacc --port COM5 2 0            RAM acceleration (lost at power-off)
+  python sts_tool.py restore --port COM5 sts_backup_<time>.json    P/D/I/startup/dead zone back
+  EEPROM writes need torque OFF: the servo goes limp for a moment -> hold the tilt head by hand.
+
 Linux / Pi: --port /dev/ttyUSB0 (or /dev/ttyACM0). Needs pyserial: pip install pyserial
 Project IDs: Tilt 1, Pan 2, Stage 2 legs 3, 4, 5.
 """
@@ -226,6 +234,102 @@ def cmd_setid(a):
         sys.exit("ID change not confirmed: run scan")
 
 
+TUNE_REGS = [(21, 1, "P"), (22, 1, "D"), (23, 1, "I"), (24, 2, "startup force"), (26, 1, "CW dead zone"),
+             (27, 1, "CCW dead zone")]
+
+
+def _need(bus, sid):
+    if not bus.ping(sid):
+        sys.exit(f"ID {sid} does not answer (STM32 D8 wire pulled off the URT-1? servo power?)")
+
+
+def _rd(bus, sid, addr, n):
+    for _ in range(3):
+        b = bus.read(sid, addr, n)
+        if b is not None:
+            return b[0] if n == 1 else b[0] | b[1] << 8
+        time.sleep(0.01)
+    return None
+
+
+def cmd_regs(a):
+    bus = Bus(a.port)
+    for sid in a.ids:
+        _need(bus, sid)
+        vals = {name: _rd(bus, sid, ad, n) for ad, n, name in TUNE_REGS}
+        acc, spd, tq = _rd(bus, sid, ADDR_ACC, 1), _rd(bus, sid, ADDR_SPEED, 2), _rd(bus, sid, ADDR_TORQUE, 1)
+        print(f"  ID {sid}: " + "  ".join(f"{k} {v}" for k, v in vals.items()) +
+              f"  | acc {acc}  goal speed {spd}  torque {tq}")
+
+
+def cmd_backup(a):
+    import json
+    bus = Bus(a.port)
+    out = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "servos": {}}
+    for sid in a.ids:
+        _need(bus, sid)
+        ee = bus.read(sid, 0, 40)
+        ram = bus.read(sid, 40, 9)
+        if ee is None or ram is None:
+            sys.exit(f"ID {sid}: block read failed, nothing written - retry")
+        out["servos"][str(sid)] = {"eeprom_0_39": list(ee), "ram_40_48": list(ram),
+                                   "tune": {name: (ee[ad] if n == 1 else ee[ad] | ee[ad + 1] << 8)
+                                            for ad, n, name in TUNE_REGS}}
+        print(f"  ID {sid}: " + "  ".join(f"{k} {v}" for k, v in out["servos"][str(sid)]["tune"].items()) +
+              f"  | acc {ram[1]}")
+    fn = a.out or time.strftime("sts_backup_%m%d_%H%M%S.json")
+    with open(fn, "w") as f:
+        json.dump(out, f, indent=1)
+    print(f"saved {fn}  (keep it: 'restore' writes P/D/I/startup/dead zone back from it)")
+
+
+def _write_eeprom(bus, sid, items):
+    """items: [(addr, nbytes, value)]. Torque off -> unlock -> write -> lock -> verify. Torque stays OFF
+    (the STM32 turns it on at its next boot / RUN); the caller holds the tilt head."""
+    bus.write(sid, ADDR_TORQUE, [0]); time.sleep(0.02)
+    bus.write(sid, ADDR_LOCK, [0]); time.sleep(0.02)
+    for ad, n, v in items:
+        bus.write(sid, ad, [v & 0xFF] if n == 1 else [v & 0xFF, v >> 8]); time.sleep(0.02)
+    bus.write(sid, ADDR_LOCK, [1]); time.sleep(0.02)
+    bad = [(ad, v, _rd(bus, sid, ad, n)) for ad, n, v in items if _rd(bus, sid, ad, n) != v]
+    if bad:
+        sys.exit(f"ID {sid}: verify FAILED {bad} (addr, wanted, read) - run 'restore'")
+
+
+def cmd_setpid(a):
+    if not (1 <= a.p <= 254 and 0 <= a.d <= 254 and (a.i is None or 0 <= a.i <= 254)):
+        sys.exit("P 1..254, D 0..254, I 0..254")
+    bus = Bus(a.port)
+    _need(bus, a.id)
+    old = (_rd(bus, a.id, 21, 1), _rd(bus, a.id, 22, 1), _rd(bus, a.id, 23, 1))
+    items = [(21, 1, a.p), (22, 1, a.d)] + ([(23, 1, a.i)] if a.i is not None else [])
+    _write_eeprom(bus, a.id, items)
+    new = (_rd(bus, a.id, 21, 1), _rd(bus, a.id, 22, 1), _rd(bus, a.id, 23, 1))
+    print(f"ID {a.id}: P/D/I {old} -> {new} (EEPROM, kept after power-off). Torque is OFF now.")
+
+
+def cmd_setacc(a):
+    bus = Bus(a.port)
+    _need(bus, a.id)
+    bus.write(a.id, ADDR_ACC, [max(0, min(a.acc, 254))]); time.sleep(0.02)
+    print(f"ID {a.id}: acceleration {_rd(bus, a.id, ADDR_ACC, 1)} (RAM: back to the power-up value after power-off)")
+
+
+def cmd_restore(a):
+    import json
+    with open(a.file) as f:
+        bk = json.load(f)
+    bus = Bus(a.port)
+    for sid, d in bk["servos"].items():
+        sid = int(sid)
+        _need(bus, sid)
+        ee = d["eeprom_0_39"]
+        items = [(ad, n, ee[ad] if n == 1 else ee[ad] | ee[ad + 1] << 8) for ad, n, _ in TUNE_REGS]
+        _write_eeprom(bus, sid, items)
+        print(f"ID {sid}: restored " + "  ".join(f"{name} {v}" for (_, _, name), (_, _, v) in zip(TUNE_REGS, items)))
+    print("done. Torque is OFF; power-cycle or restart the STM32.")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -244,6 +348,17 @@ def main():
     c.set_defaults(fn=cmd_center)
     w = sub.add_parser("setid"); w.add_argument("--port", required=True)
     w.add_argument("old", type=int); w.add_argument("new", type=int); w.set_defaults(fn=cmd_setid)
+    g = sub.add_parser("regs"); g.add_argument("--port", required=True); g.add_argument("ids", type=int, nargs="+")
+    g.set_defaults(fn=cmd_regs)
+    b = sub.add_parser("backup"); b.add_argument("--port", required=True); b.add_argument("ids", type=int, nargs="+")
+    b.add_argument("--out"); b.set_defaults(fn=cmd_backup)
+    q = sub.add_parser("setpid"); q.add_argument("--port", required=True); q.add_argument("id", type=int)
+    q.add_argument("p", type=int); q.add_argument("d", type=int); q.add_argument("i", type=int, nargs="?")
+    q.set_defaults(fn=cmd_setpid)
+    x = sub.add_parser("setacc"); x.add_argument("--port", required=True); x.add_argument("id", type=int)
+    x.add_argument("acc", type=int); x.set_defaults(fn=cmd_setacc)
+    o = sub.add_parser("restore"); o.add_argument("--port", required=True); o.add_argument("file")
+    o.set_defaults(fn=cmd_restore)
     a = ap.parse_args()
     a.fn(a)
 
