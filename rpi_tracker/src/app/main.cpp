@@ -274,8 +274,10 @@ int main(int argc, char** argv) {
   //   far  (box <= kNearFromDeg): gains as tuned
   //   near (box >= kNearFullDeg): K x kNearK, D x kNearD, no feed-forward
   // linear in between (no switching point to chatter on), box size smoothed over ~0.3 s.
-  // kNearK 0.5 -> 0.58 (field 12-08: too slow up close): K 6 -> 3.5 at 35 deg (was 3), ~1.05 at 60 deg.
-  constexpr double kNearFromDeg = 15.0, kNearFullDeg = 35.0, kNearK = 0.58, kNearD = 0.3;
+  // kNearK 0.5 -> 0.62 (field 12-08, live_1208_210805: too slow up close; the phone sat at box
+  // 40-47 deg where K was ~2.1, gimbal p-p = target p-p, no self-oscillation, error SD 10-15 deg):
+  // +0.5 K there (2.1 -> 2.6), 35 deg 3.0 -> 3.7, 60 deg ~0.9 -> 1.1.
+  constexpr double kNearFromDeg = 15.0, kNearFullDeg = 35.0, kNearK = 0.62, kNearD = 0.3;
   double box_deg = 0.0, near = 0.0;
   // Release slowly (field 2026-12-08): a target pulled away fast made the box shrink in ~0.3 s and
   // the gains jump back to full at once, and the gimbal rang. Near/close may rise at once (gains
