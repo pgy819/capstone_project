@@ -269,10 +269,14 @@ int main(int argc, char** argv) {
   // linear in between (no switching point to chatter on), box size smoothed over ~0.3 s.
   constexpr double kNearFromDeg = 15.0, kNearFullDeg = 35.0, kNearK = 0.5, kNearD = 0.3;
   double box_deg = 0.0, near = 0.0;
-  // Demo safety (field 2026-12-08, 4 h demo with visitors): a phone held right at the lens (box over
-  // kTooCloseDeg) is not tracked at all - the gimbal holds still; with no target for kIdleHomeS the
-  // gimbal returns slowly to the front instead of resting at an extreme angle for hours.
-  constexpr double kTooCloseDeg = 50.0, kIdleHomeS = 10.0;
+  // Very close (field 2026-12-08: "a very small K rather than holding still"): past kNearFullDeg the
+  // gain keeps falling, to kCloseK of the near value at kCloseFullDeg (phone ~10 cm from the lens):
+  // K 6 -> 3 at 35 deg -> about 0.9 at 60 deg and beyond. Still follows, never fast.
+  constexpr double kCloseFullDeg = 60.0, kCloseK = 0.3;
+  double close_ = 0.0;
+  // Demo safety: with no target for kIdleHomeS the gimbal returns slowly to the front instead of
+  // resting at an extreme angle for hours.
+  constexpr double kIdleHomeS = 10.0;
   int64_t t_last_follow = 0;
   constexpr double kFfDeadband = 2.0 * M_PI / 180;   // still target: no drift from box jitter
   constexpr double kFfMax = 60.0 * M_PI / 180;       // never feed more than 60 deg/s
@@ -502,6 +506,7 @@ int main(int argc, char** argv) {
         }
       }
       near = std::clamp((box_deg - kNearFromDeg) / (kNearFullDeg - kNearFromDeg), 0.0, 1.0);
+      close_ = std::clamp((box_deg - kNearFullDeg) / (kCloseFullDeg - kNearFullDeg), 0.0, 1.0);
       const double ff_eff = args.ff * (1.0 - near);
       // absolute target bearing per axis at the capture time (feed-forward rate, TargetRate)
       if (raw_ok) {
@@ -614,14 +619,7 @@ int main(int argc, char** argv) {
       // alone made the gimbal park on the zone edge and toggle there on box jitter.
       if (tune_axis < 0 && op.mode() == OpMode::AUTO && !op.estopped()) {
         const bool following = la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT;
-        if (following && box_deg >= kTooCloseDeg) {          // too close: hold still, do not chase
-          la_tx.mode = LINK_MODE_HOLD;
-          la_tx.err_pan = la_tx.err_tilt = 0;
-          la_tx.rate_pan = la_tx.rate_tilt = 0;
-          la_tx.flags = uint8_t(la_tx.flags & ~(LINK_F_RATE_FF | LINK_F_SELF_COMP));
-        } else if (following) {
-          t_last_follow = t_now;
-        }
+        if (following) t_last_follow = t_now;
         if (!following && t_last_follow && (t_now - t_last_follow) * 1e-9 > kIdleHomeS) {
           la_tx = LinkAim_t{};                                // no target for a while: slow return home
           la_tx.seq = la.seq;
@@ -669,7 +667,8 @@ int main(int argc, char** argv) {
       const LinkGain_t* gp = nullptr;
       LinkGain_t gf{};
       // latency schedule (comp off only: with comp the loop no longer sees the vision delay)
-      const double fk = ((args.sched && !args.comp) ? sched.factor() : 1.0) * (1.0 - (1.0 - kNearK) * near);
+      const double fk = ((args.sched && !args.comp) ? sched.factor() : 1.0) * (1.0 - (1.0 - kNearK) * near) *
+                        (1.0 - (1.0 - kCloseK) * close_);
       const double d_eff = args.d_ratio * (1.0 - (1.0 - kNearD) * near);
       const double k_eff[2] = {args.k_pan * fk, args.k_tilt * fk};
       if (std::abs(d_eff - d_sent) > 0.1 && now_ns() - t_gain_sent > 200000000LL) gain_dirty = true;

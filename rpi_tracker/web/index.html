@@ -543,7 +543,7 @@ function onStatus(s) {
     $("ct-keff").textContent = `${fmt(c.k_eff_pan, 1)} / ${fmt(c.k_eff_tilt, 1)} /s`;
     $("ct-tau").textContent = `${fmt(c.tau_ms, 0)} ms (vision ${fmt(c.pipe_ms, 0)} ms)`;
     $("ct-rms").textContent = `${fmt(c.rms_pan, 2)}° / ${fmt(c.rms_tilt, 2)}°`;
-    if (c.near !== undefined) $("ct-near").textContent = `${fmt(c.box_deg, 0)}° · ${c.near > 0 ? Math.round(c.near * 100) + " % (K, D, FF reduced)" : "far"}`;
+    if (c.near !== undefined) $("ct-near").textContent = `${fmt(c.box_deg, 0)}° · ${c.near > 0 ? "K x" + fmt(c.k_eff_pan / (s.op.k_pan || 6), 2) + " (near)" : "far"}`;
     const tuning = c.tune !== "idle";
     $("ct-tune").textContent = tuning ? `Tuning ${c.tune}… · stop` : "Auto-tune · hold phone still";
     const [rp, rt] = c.res || [];
