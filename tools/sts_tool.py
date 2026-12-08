@@ -24,6 +24,7 @@ Servo internal position loop (EEPROM 21 P, 22 D, 23 I; RAM 41 acceleration) — 
   python sts_tool.py backup --port COM5 2 1            all EEPROM 0..39 + RAM 40..48 -> sts_backup_<time>.json
   python sts_tool.py setpid --port COM5 2 40 32        ID 2: P 40, D 32 (I unchanged) -> EEPROM, verified
   python sts_tool.py step   --port COM5 2 1            servo-only step response (+-4.4 deg x5): dead/t50/t90
+  python sts_tool.py pwmtest --port COM5 2 --pwm 250   PWM-mode start delay (Pan only; mode 0 always restored)
   python sts_tool.py setacc --port COM5 2 0            RAM acceleration (lost at power-off)
   python sts_tool.py restore --port COM5 sts_backup_<time>.json    P/D/I/startup/dead zone back
   EEPROM writes need torque OFF: the servo goes limp for a moment -> hold the tilt head by hand.
@@ -368,6 +369,67 @@ def cmd_step(a):
     print("torque stays ON (holding).")
 
 
+def cmd_pwmtest(a):
+    """3rd option feasibility (no firmware change): servo in PWM mode (mode 2: duty written to
+    Goal Time, bit 10 = direction), short pulses, position polled. Compares the start delay with
+    position mode ('step' measured dead ~55 ms at P 64). Safety: torque limit 30 %, a pulse stops
+    at once past +-max_steps from the start, mode 0 (position) is ALWAYS written back."""
+    bus = Bus(a.port)
+    sid = a.id
+    _need(bus, sid)
+    p0 = _rd(bus, sid, ADDR_POS, 2)
+    mode0 = _rd(bus, sid, ADDR_MODE, 1)
+    if p0 is None or not (400 <= p0 <= 3695):
+        sys.exit(f"ID {sid}: position {p0} too close to the 0/4095 seam")
+    pwm_w = lambda v: bus.write(sid, 44, [abs(v) & 0xFF, ((abs(v) >> 8) & 0x03) | (0x04 if v < 0 else 0)])
+    res = []
+    try:
+        bus.write(sid, ADDR_TORQUE, [0]); time.sleep(0.02)
+        bus.write(sid, 48, [300 & 0xFF, 300 >> 8]); time.sleep(0.01)       # RAM torque limit 30 %
+        bus.write(sid, ADDR_LOCK, [0]); time.sleep(0.02)
+        bus.write(sid, ADDR_MODE, [2]); time.sleep(0.02)
+        pwm_w(0); time.sleep(0.01)
+        bus.write(sid, ADDR_TORQUE, [1]); time.sleep(0.3)
+        for k in range(a.n * 2):
+            sgn = 1 if k % 2 == 0 else -1
+            start = _rd(bus, sid, ADDR_POS, 2)
+            tr = []
+            t0 = time.perf_counter()
+            pwm_w(sgn * a.pwm)
+            while time.perf_counter() - t0 < a.ms / 1000:
+                q = bus.read(sid, ADDR_POS, 2)
+                if q is None:
+                    continue
+                x = (q[0] | q[1] << 8) & 0x7FFF
+                tr.append((time.perf_counter() - t0, x))
+                if abs(x - p0) > a.max_steps:
+                    break
+            pwm_w(0)
+            time.sleep(0.3)
+            mv = [(t, (x - start) * sgn) for t, x in tr]
+            dead = next((t * 1e3 for t, d in mv if d >= 2), float("nan"))
+            tail = [(t, d) for t, d in mv if t >= 0.6 * mv[-1][0]] if mv else []
+            vel = ((tail[-1][1] - tail[0][1]) / (tail[-1][0] - tail[0][0]) * 360 / 4096) if len(tail) > 2 and tail[-1][0] > tail[0][0] else float("nan")
+            res.append((dead, mv[-1][1] if mv else 0, vel))
+            print(f"  pulse {k + 1}: dir {sgn:+d}  start delay {dead:5.0f} ms  moved {res[-1][1]:+4d} steps  end speed {vel:6.1f} deg/s")
+            # come back towards p0 if drifted
+    finally:
+        pwm_w(0); time.sleep(0.02)
+        bus.write(sid, ADDR_TORQUE, [0]); time.sleep(0.02)
+        bus.write(sid, ADDR_MODE, [mode0 if mode0 is not None else 0]); time.sleep(0.02)
+        bus.write(sid, ADDR_LOCK, [1]); time.sleep(0.02)
+        bus.write(sid, 48, [1000 & 0xFF, 1000 >> 8]); time.sleep(0.01)
+        m = _rd(bus, sid, ADDR_MODE, 1)
+        print(f"  mode restored: {m} (0 = position). Torque OFF. Position {_rd(bus, sid, ADDR_POS, 2)} (start {p0})")
+        if m != 0:
+            print("  !!! mode is not 0: run  python tools\\sts_tool.py info --port ... " + str(sid))
+    import statistics as st
+    d = [r[0] for r in res if r[0] == r[0]]
+    if d:
+        print(f"  PWM {a.pwm}: start delay median {st.median(d):.0f} ms (min {min(d):.0f}, max {max(d):.0f})"
+              f"  vs position mode 'step' dead ~55 ms")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -400,6 +462,10 @@ def main():
     z = sub.add_parser("step"); z.add_argument("--port", required=True); z.add_argument("ids", type=int, nargs="+")
     z.add_argument("--amp", type=int, default=50); z.add_argument("--n", type=int, default=5)
     z.add_argument("--speed", type=int, default=3400); z.set_defaults(fn=cmd_step)
+    w2 = sub.add_parser("pwmtest"); w2.add_argument("--port", required=True); w2.add_argument("id", type=int)
+    w2.add_argument("--pwm", type=int, default=250); w2.add_argument("--ms", type=int, default=120)
+    w2.add_argument("--n", type=int, default=3); w2.add_argument("--max-steps", type=int, default=150)
+    w2.set_defaults(fn=cmd_pwmtest)
     a = ap.parse_args()
     a.fn(a)
 
