@@ -173,9 +173,18 @@ Icon=camera-web
 Exec=sh -c 'B=$(command -v chromium-browser || command -v chromium || command -v firefox); exec "$B" --user-data-dir="$HOME/.config/rcws-screen" --no-first-run --start-maximized --app=http://localhost:8080/'
 Terminal=false
 EOS
-chmod +x "$DESK/rcws-launcher.desktop" "$DESK/rcws-operator.desktop"
-for f in "$DESK/rcws-launcher.desktop" "$DESK/rcws-operator.desktop"; do gio set "$f" metadata::trusted true 2>/dev/null || true; done
-SCREEN_NOTE="auto from the next desktop login; now: DISPLAY=:0 ~/rcws_live/screen.sh. Desktop icons: RCWS 런처 / RCWS 조작 화면"
+cat > "$DESK/rcws-show.desktop" <<'EOS'
+[Desktop Entry]
+Type=Application
+Name=RCWS 전시 화면
+Comment=http://localhost:8080/show (tracking must be running; F11 full screen)
+Icon=video-display
+Exec=sh -c 'B=$(command -v chromium-browser || command -v chromium || command -v firefox); exec "$B" --user-data-dir="$HOME/.config/rcws-screen" --no-first-run --start-fullscreen --app=http://localhost:8080/show'
+Terminal=false
+EOS
+chmod +x "$DESK/rcws-launcher.desktop" "$DESK/rcws-operator.desktop" "$DESK/rcws-show.desktop"
+for f in "$DESK/rcws-launcher.desktop" "$DESK/rcws-operator.desktop" "$DESK/rcws-show.desktop"; do gio set "$f" metadata::trusted true 2>/dev/null || true; done
+SCREEN_NOTE="auto from the next desktop login; now: DISPLAY=:0 ~/rcws_live/screen.sh. Desktop icons: RCWS 런처 / RCWS 조작 화면 / RCWS 전시 화면"
 if ! command -v chromium-browser >/dev/null && ! command -v chromium >/dev/null && ! command -v firefox >/dev/null; then
   SCREEN_NOTE="no browser (sudo apt install chromium-browser)"
 fi

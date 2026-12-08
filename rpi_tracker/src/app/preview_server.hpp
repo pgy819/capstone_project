@@ -77,6 +77,7 @@ struct WebCapture {
 // HTTP server for the operator web page (single port):
 //   GET /              web/index.html (page: live view, captures, controls, dashboard)
 //   GET /stream.mjpg   annotated live view (MJPEG)
+//   GET /show          web/show.html (exhibition page) · GET /show.mjpg  camera + locked target only
 //   GET /ws            WebSocket: server pushes {"type":"status"|"event"|"capture"|"sys"|"hello"}
 //                      JSON, the page sends {"cmd":...} commands (take_commands())
 //   GET /snap/N.jpg    capture N (whole frame with the box), /crop/N.jpg the target crop
@@ -105,7 +106,7 @@ class PreviewServer {
  private:
   struct Conn {
     int fd = -1;
-    int kind = 0;              // 0 request pending, 1 MJPEG stream, 2 WebSocket
+    int kind = 0;              // 0 request pending, 1 MJPEG stream, 2 WebSocket, 3 exhibition MJPEG (/show.mjpg)
     std::string in;
     int64_t t0 = 0;
   };

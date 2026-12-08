@@ -373,6 +373,27 @@ cv::Mat ncc_panel(const PreviewOverlay& ov, int H) {
 
 }  // namespace
 
+// Exhibition view (/show.mjpg): the camera image with ONLY the locked target boxed (corner brackets),
+// no detections, no other tracks, no text. Everything else is on the page (web/show.html).
+static cv::Mat render_show(const cv::Mat& src, const PreviewOverlay& ov) {
+  cv::Mat img;
+  if (src.channels() == 3) img = src.clone();
+  else cv::cvtColor(src, img, cv::COLOR_GRAY2BGR);
+  if (!ov.has_target) return img;
+  const cv::Rect r = to_rect(ov.target, ov.scale) & cv::Rect(0, 0, img.cols, img.rows);
+  if (r.width < 4 || r.height < 4) return img;
+  const cv::Scalar col = ov.state == TrackState::TRACK ? cv::Scalar(80, 230, 80) : cv::Scalar(0, 190, 255);
+  const int t = std::max(2, img.cols / 320);
+  const int L = std::max(8, std::min(r.width, r.height) / 4);
+  const cv::Point c[4] = {r.tl(), {r.x + r.width, r.y}, r.br(), {r.x, r.y + r.height}};
+  const cv::Point dx[4] = {{L, 0}, {-L, 0}, {-L, 0}, {L, 0}}, dy[4] = {{0, L}, {0, L}, {0, -L}, {0, -L}};
+  for (int i = 0; i < 4; ++i) {
+    cv::line(img, c[i], c[i] + dx[i], col, t, cv::LINE_AA);
+    cv::line(img, c[i], c[i] + dy[i], col, t, cv::LINE_AA);
+  }
+  return img;
+}
+
 cv::Mat render_preview(const cv::Mat& img, const PreviewOverlay& ov, bool stack, int clients) {
   cv::Mat left = render_frame(img, ov, clients);
   if (!stack) return left;
@@ -475,17 +496,21 @@ void PreviewServer::handle_request(Conn& c, std::vector<Conn>& conns) {
     if (!send_all(c.fd, h.data(), h.size()) || !send_all(c.fd, st.data(), st.size())) { ::close(c.fd); c.fd = -1; }
     return;
   }
-  if (path == "/stream.mjpg") {
+  if (path == "/stream.mjpg" || path == "/show.mjpg") {
+    const bool show = path == "/show.mjpg";
     const char* hdr =
         "HTTP/1.0 200 OK\r\nCache-Control: no-cache\r\nConnection: close\r\n"
         "Content-Type: multipart/x-mixed-replace; boundary=rcwsframe\r\n\r\n";
     c.in.clear();
-    if (send_all(c.fd, hdr, std::strlen(hdr))) c.kind = 1;
+    if (send_all(c.fd, hdr, std::strlen(hdr))) c.kind = show ? 3 : 1;
     else { ::close(c.fd); c.fd = -1; }
     return;
   }
   bool ok = false;
-  if (path == "/" || path == "/index.html") {
+  if (path == "/show" || path == "/show.html") {
+    const std::string page = read_file(web_root_ + "/show.html");
+    if (!page.empty()) ok = send_http(c.fd, "200 OK", "text/html; charset=utf-8", page.data(), page.size());
+  } else if (path == "/" || path == "/index.html") {
     const std::string page = read_file(web_root_ + "/index.html");
     if (!page.empty()) ok = send_http(c.fd, "200 OK", "text/html; charset=utf-8", page.data(), page.size());
     else {
@@ -546,7 +571,7 @@ void PreviewServer::run(int cpu) {
         char buf[2048];
         const ssize_t n = ::recv(c.fd, buf, sizeof buf, MSG_DONTWAIT);
         if (n <= 0) { ::close(c.fd); c.fd = -1; continue; }
-        if (c.kind == 1) continue;                       // MJPEG viewers send nothing useful
+        if (c.kind == 1 || c.kind == 3) continue;        // MJPEG viewers send nothing useful
         c.in.append(buf, size_t(n));
         if (c.kind == 0) {
           if (c.in.find("\r\n\r\n") != std::string::npos) handle_request(c, conns);
@@ -601,8 +626,8 @@ void PreviewServer::run(int cpu) {
       broadcast(j, conns);
     }
     conns.erase(std::remove_if(conns.begin(), conns.end(), [](const Conn& c) { return c.fd < 0; }), conns.end());
-    int nm = 0, nw = 0;
-    for (const auto& c : conns) { nm += c.kind == 1; nw += c.kind == 2; }
+    int nm = 0, nw = 0, ns = 0;
+    for (const auto& c : conns) { nm += c.kind == 1; nw += c.kind == 2; ns += c.kind == 3; }
     n_clients_ = nm;
     n_ws_ = nw;
 
@@ -610,6 +635,19 @@ void PreviewServer::run(int cpu) {
     if (!have_frame) continue;
     last_bgr_ = web_frame_bgr(frame);
     last_ov_ = ov;
+    auto send_mjpg = [&](const cv::Mat& im, int kind) {
+      cv::imencode(".jpg", im, jpg, params);
+      char hd[128];
+      const int n = std::snprintf(hd, sizeof hd, "--rcwsframe\r\nContent-Type: image/jpeg\r\nContent-Length: %zu\r\n\r\n", jpg.size());
+      for (auto& c : conns) {
+        if (c.kind != kind) continue;
+        if (!(send_all(c.fd, hd, size_t(n)) && send_all(c.fd, jpg.data(), jpg.size()) && send_all(c.fd, "\r\n", 2))) {
+          ::close(c.fd);
+          c.fd = -1;
+        }
+      }
+    };
+    if (ns > 0) send_mjpg(render_show(last_bgr_, ov), 3);   // exhibition page
     if (nm == 0 && !window_) continue;
     const cv::Mat img = render_preview(last_bgr_, ov, stack_, nm);
 #ifdef RCWS_HAVE_HIGHGUI
@@ -619,17 +657,7 @@ void PreviewServer::run(int cpu) {
     }
 #endif
     if (nm == 0) continue;
-    cv::imencode(".jpg", img, jpg, params);
-    char head[128];
-    const int hn = std::snprintf(head, sizeof head, "--rcwsframe\r\nContent-Type: image/jpeg\r\nContent-Length: %zu\r\n\r\n",
-                                 jpg.size());
-    for (auto& c : conns) {
-      if (c.kind != 1) continue;
-      if (!(send_all(c.fd, head, size_t(hn)) && send_all(c.fd, jpg.data(), jpg.size()) && send_all(c.fd, "\r\n", 2))) {
-        ::close(c.fd);
-        c.fd = -1;
-      }
-    }
+    send_mjpg(img, 1);
   }
   for (auto& c : conns) if (c.fd >= 0) ::close(c.fd);
 }

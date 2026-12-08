@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5축 시선 안정화 — 표적 추적 시연</title>
+<style>
+  :root {
+    --bg: #0b0d10; --panel: #14181d; --line: #242a31; --text: #e8ecef; --dim: #8a949e;
+    --good: #4fd67a; --warn: #ffb547; --bad: #ff5a5a; --accent: #5ab0ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: "Pretendard", "Noto Sans KR", "Segoe UI", system-ui, sans-serif; }
+  body { display: grid; grid-template-columns: 1fr 340px; grid-template-rows: auto 1fr; height: 100vh; }
+  header { grid-column: 1 / 3; display: flex; align-items: center; gap: 16px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 20px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+  header .sub { color: var(--dim); font-size: 14px; }
+  header .conn { margin-left: auto; font-size: 13px; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); display: inline-block; }
+  .dot.on { background: var(--good); }
+
+  main { position: relative; display: flex; align-items: center; justify-content: center; padding: 14px; min-height: 0; }
+  #cam { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; border-radius: 10px; background: #000; }
+  #badge { position: absolute; top: 26px; left: 28px; padding: 8px 14px; border-radius: 8px; font-size: 18px; font-weight: 700;
+    background: rgba(0,0,0,.6); backdrop-filter: blur(4px); }
+  #badge.track { color: var(--good); } #badge.search { color: var(--dim); } #badge.coast { color: var(--warn); }
+  #nocam { position: absolute; color: var(--dim); font-size: 16px; display: none; }
+
+  aside { border-left: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card h2 { font-size: 13px; color: var(--dim); font-weight: 600; margin: 0 0 10px; letter-spacing: .02em; }
+  .big { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .unit { font-size: 14px; color: var(--dim); font-weight: 500; margin-left: 3px; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 0; font-size: 15px; }
+  .row .v { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .axis { display: grid; grid-template-columns: 40px 1fr 70px; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
+  .bar { position: relative; height: 8px; background: #1e242b; border-radius: 4px; }
+  .bar .mid { position: absolute; left: 50%; top: -3px; width: 1px; height: 14px; background: #3a434d; }
+  .bar .knob { position: absolute; top: -3px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent);
+    transform: translateX(-50%); left: 50%; transition: left .08s linear; }
+  .axis .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  canvas { width: 100%; height: 90px; display: block; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--dim); margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 3px; vertical-align: middle; margin-right: 4px; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  button { font: inherit; font-size: 15px; padding: 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: #1b2027; color: var(--text); cursor: pointer; }
+  button.on { background: var(--accent); color: #04121f; border-color: var(--accent); font-weight: 700; }
+  button:active { transform: translateY(1px); }
+  .note { font-size: 12px; color: var(--dim); margin-top: 8px; line-height: 1.45; }
+  #stop { background: #3a1316; border-color: #6b1f25; color: #ffd6d8; font-weight: 700; }
+  #stop.active { background: var(--bad); color: #fff; }
+  .gs { font-weight: 700; } .gs.good { color: var(--good); } .gs.warn { color: var(--warn); } .gs.bad { color: var(--bad); }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; grid-template-rows: auto 60vh auto; } aside { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>실시간 표적 추적</h1>
+  <span class="sub">카메라 → AI 검출(Hailo-8) → 예측 → 2축 서보 제어 (500 Hz)</span>
+  <span class="conn"><span class="dot" id="dot"></span><span id="conn">연결 중</span></span>
+</header>
+
+<main>
+  <img id="cam" alt="camera">
+  <div id="badge" class="search">표적 탐색 중</div>
+  <div id="nocam">카메라 영상 연결 중…</div>
+</main>
+
+<aside>
+  <div class="card">
+    <h2>추적 대상</h2>
+    <div class="seg" id="cls">
+      <button data-c="phone">스마트폰</button>
+      <button data-c="person">사람</button>
+    </div>
+    <div class="note" id="clsnote"></div>
+  </div>
+
+  <div class="card">
+    <h2>영상 처리</h2>
+    <div class="grid2">
+      <div><div class="big" id="fps">–<span class="unit">fps</span></div><div class="note">카메라 처리 속도</div></div>
+      <div><div class="big" id="lat">–<span class="unit">ms</span></div><div class="note">촬영 → 명령 지연</div></div>
+    </div>
+    <div class="row"><span>AI 검출 시간</span><span class="v" id="det">–</span></div>
+  </div>
+
+  <div class="card">
+    <h2>모터 (Pan 좌우 · Tilt 상하)</h2>
+    <div class="axis"><span>Pan</span><div class="bar"><div class="mid"></div><div class="knob" id="kp"></div></div><span class="v" id="pan">–</span></div>
+    <div class="axis"><span>Tilt</span><div class="bar"><div class="mid"></div><div class="knob" id="kt"></div></div><span class="v" id="tilt">–</span></div>
+    <canvas id="hist" width="600" height="180"></canvas>
+    <div class="legend"><span><i style="background:#5ab0ff"></i>Pan</span><span><i style="background:#ffb547"></i>Tilt</span><span>최근 10초</span></div>
+    <div class="row"><span>구동 상태</span><span class="gs" id="guard">–</span></div>
+  </div>
+
+  <div class="card">
+    <div class="seg">
+      <button id="next">다음 표적</button>
+      <button id="stop">비상 정지</button>
+    </div>
+    <button id="auto" style="width:100%;margin-top:8px;display:none">자동 추적 시작</button>
+    <div class="note">다음 표적: 지금 표적을 제외하고 화면 중앙에 가장 가까운 대상을 추적합니다.</div>
+  </div>
+</aside>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const RANGE = 90;                 // gauge: +-90 deg
+const HIST_S = 10;
+let ws = null, lastMsg = 0, st = {}, hist = [];
+
+/* ---------- camera (MJPEG, reconnect on error) ---------- */
+function camStart() {
+  const img = $("cam");
+  img.onerror = () => { $("nocam").style.display = "block"; setTimeout(camStart, 1500); };
+  img.onload = () => { $("nocam").style.display = "none"; };
+  img.src = "/show.mjpg?t=" + Date.now();
+}
+
+/* ---------- websocket ---------- */
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(Object.assign({ rid: Date.now() % 1e9 }, o))); }
+function connect() {
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onopen = () => { lastMsg = performance.now(); setConn(true); };
+  ws.onclose = () => { setConn(false); setTimeout(connect, 1500); };
+  ws.onmessage = (ev) => {
+    lastMsg = performance.now();
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.type === "status") onStatus(m);
+  };
+}
+setInterval(() => {                 // half-open hotspot socket: no data for 3 s -> reconnect
+  if (ws && ws.readyState === 1 && performance.now() - lastMsg > 3000) { try { ws.close(); } catch {} }
+}, 1000);
+function setConn(on) { $("dot").className = "dot" + (on ? " on" : ""); $("conn").textContent = on ? "연결됨" : "재연결 중"; }
+
+/* ---------- status ---------- */
+const STATE = {
+  TRACK:   ["track",  "추적 중"],
+  ACQUIRE: ["coast",  "표적 확인 중"],
+  COAST:   ["coast",  "표적 잠시 가려짐"],
+  REACQ:   ["coast",  "표적 다시 찾는 중"],
+  SEARCH:  ["search", "표적 탐색 중"],
+};
+const GUARD = { RUN: ["good", "정상 구동"], HOLD: ["warn", "대기"], RAMP: ["warn", "천천히 복귀 중"],
+                TORQUE_OFF: ["bad", "토크 꺼짐"], ESTOP: ["bad", "비상 정지"] };
+const CLASS = { phone: "스마트폰", person: "사람" };
+
+function onStatus(s) {
+  st = s;
+  const [c, t] = STATE[s.state] || ["search", s.state || "–"];
+  const name = CLASS[s.cls] || s.cls || "";
+  $("badge").className = c;
+  $("badge").textContent = s.state === "TRACK" ? `${name} ${t}` : t;
+
+  $("fps").innerHTML = `${(s.fps ?? 0).toFixed(0)}<span class="unit">fps</span>`;
+  const pipe = s.ctl && s.ctl.pipe_ms;
+  $("lat").innerHTML = `${pipe ? pipe.toFixed(0) : "–"}<span class="unit">ms</span>`;
+  $("det").textContent = s.det_ms ? `${s.det_ms.toFixed(1)} ms` : "–";
+
+  for (const b of document.querySelectorAll("#cls button")) b.classList.toggle("on", b.dataset.c === s.cls);
+  $("clsnote").textContent = s.cls === "person"
+    ? "사람은 여러 명이 겹치면 표적이 바뀔 수 있습니다. 한 사람씩 시연해 주세요."
+    : "";
+
+  const L = s.link || {};
+  if (L.open && L.fresh) {
+    setAxis("kp", "pan", L.pan_deg); setAxis("kt", "tilt", L.tilt_deg);
+    hist.push([performance.now() / 1000, L.pan_deg, L.tilt_deg]);
+  } else {
+    $("pan").textContent = "–"; $("tilt").textContent = "–";
+  }
+  const g = (s.op && s.op.estop) ? "ESTOP" : (L.fresh ? L.guard : null);
+  const [gc, gt] = g ? (GUARD[g] || ["warn", g]) : ["bad", "제어기 연결 없음"];
+  $("guard").className = "gs " + gc; $("guard").textContent = gt;
+  $("stop").classList.toggle("active", !!(s.op && s.op.estop));
+  $("stop").textContent = (s.op && s.op.estop) ? "비상 정지 해제" : "비상 정지";
+  const manual = s.op && !s.op.estop && String(s.op.mode).toUpperCase() !== "AUTO";
+  $("auto").style.display = manual ? "block" : "none";
+  if (manual) { $("badge").className = "coast"; $("badge").textContent = "수동 모드 (자동 추적 꺼짐)"; }
+}
+function setAxis(knob, label, deg) {
+  $(label).textContent = `${deg >= 0 ? "+" : ""}${deg.toFixed(1)}°`;
+  const x = 50 + Math.max(-1, Math.min(1, deg / RANGE)) * 50;
+  $(knob).style.left = x + "%";
+}
+
+/* ---------- angle history ---------- */
+function draw() {
+  const cv = $("hist"), g = cv.getContext("2d"), W = cv.width, H = cv.height;
+  const now = performance.now() / 1000;
+  hist = hist.filter((p) => now - p[0] <= HIST_S);
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = "#242a31"; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+  let m = 20; for (const p of hist) m = Math.max(m, Math.abs(p[1]), Math.abs(p[2]));
+  m = Math.ceil(m / 10) * 10;
+  for (const [k, col] of [[1, "#5ab0ff"], [2, "#ffb547"]]) {
+    g.strokeStyle = col; g.lineWidth = 3; g.beginPath();
+    hist.forEach((p, i) => {
+      const x = W - (now - p[0]) / HIST_S * W, y = H / 2 - p[k] / m * (H / 2 - 6);
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    g.stroke();
+  }
+  g.fillStyle = "#8a949e"; g.font = "20px sans-serif"; g.fillText(`±${m}°`, 6, 22);
+  requestAnimationFrame(draw);
+}
+
+/* ---------- buttons ---------- */
+for (const b of document.querySelectorAll("#cls button"))
+  b.onclick = () => { if (b.dataset.c !== st.cls) send({ cmd: "class", name: b.dataset.c }); };
+// "next": the current target is excluded; exclusions are cleared 15 s later so a visitor's phone
+// can be tracked again (otherwise the list only grows over a 4-hour demo)
+let clearTimer = 0;
+$("next").onclick = () => {
+  if (!(st.lock >= 0)) return;
+  send({ cmd: "stop_track", id: st.lock });
+  clearTimeout(clearTimer); clearTimer = setTimeout(() => send({ cmd: "clear_stops" }), 15000);
+};
+// E-stop clear leaves the operator in MANUAL with the servos ramping back: resume tracking after 2 s
+$("stop").onclick = () => {
+  if (st.op && st.op.estop) { send({ cmd: "estop_clear" }); setTimeout(() => send({ cmd: "mode", value: "auto" }), 2000); }
+  else send({ cmd: "estop" });
+};
+$("auto").onclick = () => send({ cmd: "mode", value: "auto" });
+
+camStart(); connect(); requestAnimationFrame(draw);
+</script>
+</body>
+</html>
