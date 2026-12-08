@@ -36,6 +36,14 @@
 #include "stage2.h"
 #define S1_SYNC_POS(p, ps, t, ts) do { Bus_Pos(STS_PAN_ID, (p), (ps)); Bus_Pos(STS_TILT_ID, (t), (ts)); } while (0)
 #define S1_SYNC_TORQUE(en)        do { Bus_Torque(STS_PAN_ID, (en)); Bus_Torque(STS_TILT_ID, (en)); } while (0)
+#elif !defined(RCWS_SYSID)
+/* Stage 1 build (12-09): the per-tick SYNC WRITE carries one READ of Present Position, alternating
+   Pan / Tilt, so the Pi gets the MEASURED gimbal angle (uplink POS frame) instead of assuming
+   "goal + servo lag". See S1_WritePosRead below. */
+static void S1_WritePosRead(uint16_t pan, uint16_t pan_spd, uint16_t tilt, uint16_t tilt_spd);
+#define S1_POSFB 1
+#define S1_SYNC_POS(p, ps, t, ts) S1_WritePosRead((p), (ps), (t), (ts))
+#define S1_SYNC_TORQUE(en)        STS_SyncWrite_Torque(en)
 #else
 #define S1_SYNC_POS(p, ps, t, ts) STS_SyncWrite_PosSpeed((p), (ps), (t), (ts))
 #define S1_SYNC_TORQUE(en)        STS_SyncWrite_Torque(en)
@@ -707,6 +715,101 @@ static size_t put_u16(char *b, size_t n, uint16_t v)
     return n;
 }
 
+#ifdef S1_POSFB
+/* ========================================================================= */
+/* Measured servo position (12-09)                                           */
+/* ========================================================================= */
+static volatile uint32_t g_us_tick;            /* us at the start of the current TIM2 tick */
+static volatile uint16_t g_fb_pos[2];          /* [0] Pan [1] Tilt, servo count */
+static volatile uint32_t g_fb_us[2];           /* when the READ left (us) */
+static volatile uint8_t  g_fb_have[2];
+static volatile uint8_t  g_fb_ok, g_fb_fail;   /* wrap */
+static uint8_t  s_fb_rx[48];                   /* echo of the 30 B frame + 8 B reply */
+static uint8_t  s_fb_pending, s_fb_k, s_fb_next;
+static uint32_t s_fb_sent_us;
+
+static uint32_t now_us(void)                   /* thread or ISR; consistent with g_us_tick */
+{
+    uint32_t a, c, b;
+    do {
+        a = g_us_tick;
+        c = TIM2->CNT;
+        b = g_us_tick;
+    } while (a != b);
+    return a + c;
+}
+
+/* TIM2 ISR only. Collects last tick's reply, then sends SYNC WRITE (both axes) + READ (one axis).
+   Budget at 1 Mbps: 22 + 8 B out = 0.30 ms, reply 8 B = 0.08 ms + servo return delay. */
+static void S1_WritePosRead(uint16_t pan, uint16_t pan_spd, uint16_t tilt, uint16_t tilt_spd)
+{
+    static const uint8_t ids[2] = { STS_PAN_ID, STS_TILT_ID };
+    static uint8_t frame[STS_TX_BUF_LEN];
+    if (s_fb_pending) {
+        s_fb_pending = 0u;
+        const uint32_t n = (uint32_t)sizeof(s_fb_rx) - (uint32_t)STS_HUART.RxXferCount;
+        (void)HAL_UART_AbortReceive(&STS_HUART);
+        uint8_t d[2], err = 0u;
+        if (STS_ParseReadReply(s_fb_rx, n, ids[s_fb_k], STS_ADDR_PRESENT_POS, 2u, d, &err)) {
+            g_fb_pos[s_fb_k]  = (uint16_t)((d[0] | ((uint16_t)d[1] << 8)) & 0x7FFFu);
+            g_fb_us[s_fb_k]   = s_fb_sent_us;
+            g_fb_have[s_fb_k] = 1u;
+            g_fb_ok++;
+        } else {
+            g_fb_fail++;
+        }
+    }
+    const uint16_t pos[2] = { pan, tilt }, spd[2] = { pan_spd, tilt_spd };
+    uint8_t len = STS_BuildSyncPosSpeedN(frame, ids, pos, spd, 2u);
+    const uint8_t k = s_fb_next;
+    s_fb_next ^= 1u;
+    if (STS_HUART.gState != HAL_UART_STATE_READY) {
+        return;                                     /* bus busy: skip this tick (as before) */
+    }
+    uint8_t armed = 0u;
+    if ((uint8_t)(len + STS_READ_LEN) <= STS_TX_BUF_LEN) {
+        len = (uint8_t)(len + STS_BuildRead(&frame[len], ids[k], STS_ADDR_PRESENT_POS, 2u));
+        (void)STS_USART->SR;                        /* clear ORE/echo left by earlier frames (F4: SR then DR) */
+        (void)STS_USART->DR;
+        for (uint32_t i = 0u; i < sizeof(s_fb_rx); i++) { s_fb_rx[i] = 0u; }
+        if (STS_HUART.RxState == HAL_UART_STATE_READY &&
+            HAL_UART_Receive_IT(&STS_HUART, s_fb_rx, (uint16_t)sizeof(s_fb_rx)) == HAL_OK) {
+            armed = 1u;
+        }
+    }
+    s_fb_sent_us = now_us();
+    if (STS_SendDMA(frame, len)) {
+        if (armed) { s_fb_pending = 1u; s_fb_k = k; }
+    } else if (armed) {
+        (void)HAL_UART_AbortReceive(&STS_HUART);
+    }
+}
+
+static void Pos_Send(void)
+{
+    static uint8_t cnt = 0u;
+    LinkPos_t p;
+    const uint32_t t = now_us();
+    __disable_irq();
+    const uint16_t pp = g_fb_pos[0], tp = g_fb_pos[1];
+    const uint32_t pu = g_fb_us[0], tu = g_fb_us[1];
+    const uint8_t hv0 = g_fb_have[0], hv1 = g_fb_have[1];
+    __enable_irq();
+    if (!hv0 || !hv1) {
+        return;
+    }
+    const uint32_t a0 = (t - pu) / 100u, a1 = (t - tu) / 100u;
+    p.cnt        = cnt++;
+    p.pan_pos    = pp;
+    p.tilt_pos   = tp;
+    p.pan_age    = (uint16_t)(a0 > 65535u ? 65535u : a0);
+    p.tilt_age   = (uint16_t)(a1 > 65535u ? 65535u : a1);
+    p.reads_ok   = g_fb_ok;
+    p.reads_fail = g_fb_fail;
+    Protocol_SendPos(&p);
+}
+#endif
+
 /* ========================================================================= */
 /* Uplink STATUS to the Pi, 50 Hz (thread mode, DMA, never blocks)            */
 /* ========================================================================= */
@@ -714,10 +817,28 @@ static void Status_Task(void)
 {
     static uint32_t last = 0u;
     const uint32_t now = HAL_GetTick();
+#ifdef S1_POSFB
+    /* 5 ms slots: STATUS every 4th (50 Hz), POS on odd slots (100 Hz); one 16 B frame (1.4 ms at
+       115200) per slot, so the TX DMA is always free. */
+    static uint32_t slot = 0u;
+    if ((now - last) < 5u) {
+        return;
+    }
+    last = now;
+    slot++;
+    if (slot & 1u) {
+        Pos_Send();
+        return;
+    }
+    if (slot & 2u) {
+        return;
+    }
+#else
     if ((now - last) < STATUS_PERIOD_MS) {
         return;
     }
     last = now;
+#endif
     LinkStatus_t s;
     s.seq_echo  = g_vision_pkt.seq;
     s.guard     = (uint8_t)g_servo_state;
@@ -1087,6 +1208,9 @@ void TIM2_IRQHandler(void)
         Bus_Flush();                                /* one DMA frame (+ status READ) */
         Stage2_IsrCycles(DWT->CYCCNT - c0);
 #else
+#ifdef S1_POSFB
+        g_us_tick += 2000u;                         /* 1 MHz timebase: tick start (TIM2 period 2000) */
+#endif
         Servo_ControlStep();
 #endif
     }

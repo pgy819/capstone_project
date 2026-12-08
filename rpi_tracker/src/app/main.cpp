@@ -72,6 +72,7 @@ struct Args {
   // compensation (Pi + STM32 LINK_F_SELF_COMP), ff = share of the target rate sent as feed-forward,
   // sched = keep K x tau constant when the vision latency changes. Off until checked on the gimbal.
   bool comp = false;
+  bool posfb = true;       // 12-09: measured servo position (POS frames) for the absolute bearing
   // field 2026-12-08 (K 6, 17 deg/s stop-go): FF 50 % cuts the lag 169 -> 92 ms (pan) / 171 -> 102 ms
   // (tilt) for 0.1 / 0.4 deg overshoot; 70 % and up overshoots 0.7-2.4 deg (rate x delay).
   double ff = 0.3;   // Best default (12-08)
@@ -279,6 +280,7 @@ int main(int argc, char** argv) {
   // +0.5 K there (2.1 -> 2.6), 35 deg 3.0 -> 3.7, 60 deg ~0.9 -> 1.1.
   constexpr double kNearFromDeg = 15.0, kNearFullDeg = 35.0, kNearK = 0.62, kNearD = 0.3;
   double box_deg = 0.0, near = 0.0;
+  bool posfb_used = false;   // last frame used the measured servo position
   // Release slowly (field 2026-12-08): a target pulled away fast made the box shrink in ~0.3 s and
   // the gains jump back to full at once, and the gimbal rang. Near/close may rise at once (gains
   // drop at once, the safe side) but fall at most 1/kNearRelaxS per second (full -> far in 1.5 s).
@@ -307,7 +309,7 @@ int main(int argc, char** argv) {
   uint8_t gain_seq = 0;
   bool gain_dirty = true;     // first frame carries the gains
   int64_t t_gain_sent = 0;
-  uint32_t link_rx_logged = 0;
+  uint32_t link_rx_logged = 0, link_pos_logged = 0;
   OperatorCfg ocfg;
   ocfg.jog_dps = args.jog_dps;
   Operator op(ocfg);
@@ -421,6 +423,7 @@ int main(int argc, char** argv) {
       }
       else if (k == "ctl") {
         bool refused = false;
+        if (const auto v = web::json_str(cmd, "posfb")) { args.posfb = *v == "on"; gain_dirty = true; }
         if (const auto v = web::json_str(cmd, "comp")) {
           const bool on = *v == "on";
           // a wrong sign would double the gimbal motion instead of removing it: only after Auto-tune
@@ -553,11 +556,19 @@ int main(int argc, char** argv) {
         close_ = close_now >= close_ ? close_now : std::max(close_now, close_ - fall);
       }
       const double ff_eff = args.ff * (1.0 - near);
+      // Gimbal angle when the frame was captured [servo count]. 12-09: the MEASURED position (POS
+      // frames) when the firmware sends it; else "goal servo-lag earlier" (a model: a wrong lag
+      // leaks the gimbal's own motion into the target bearing).
+      auto gimbal_at = [&](int64_t t_cap, double* g0, double* g1) -> bool {
+        if (args.posfb && link.pos_at(t_cap, 0, g0) && link.pos_at(t_cap, 1, g1)) { posfb_used = true; return true; }
+        posfb_used = false;
+        double d;
+        return link.goal_at(t_cap - int64_t(comp_lag[0] * 1e9), g0, &d) && link.goal_at(t_cap - int64_t(comp_lag[1] * 1e9), &d, g1);
+      };
       // absolute target bearing per axis at the capture time (feed-forward rate, TargetRate)
       if (raw_ok) {
-        double gp0, gp1, dummy;
-        if (link.goal_at(fr.view.t_sof_ns - int64_t(comp_lag[0] * 1e9), &gp0, &dummy) &&
-            link.goal_at(fr.view.t_sof_ns - int64_t(comp_lag[1] * 1e9), &dummy, &gp1)) {
+        double gp0, gp1;
+        if (gimbal_at(fr.view.t_sof_ns, &gp0, &gp1)) {
           trate[0].add(fr.view.t_sof_ns, raw_e[0] + goal_to_rad(gp0, gsign.pan));
           trate[1].add(fr.view.t_sof_ns, raw_e[1] + goal_to_rad(gp1, gsign.tilt));
         }
@@ -693,10 +704,8 @@ int main(int argc, char** argv) {
         if (per.lock_id() != abs_id) { abs_id = per.lock_id(); for (auto& t : abs_trk) t.reset(); }
         const double alpha = 0.6 - 0.25 * near, beta = 0.2 - 0.14 * near;
         const int64_t t_arr = t_now + int64_t(kUartS * 1e9);
-        double gp[2] = {0, 0}, ga[2] = {0, 0}, dummy;
-        const bool have_g = link.goal_at(fr.view.t_sof_ns - int64_t(comp_lag[0] * 1e9), &gp[0], &dummy) &&
-                            link.goal_at(fr.view.t_sof_ns - int64_t(comp_lag[1] * 1e9), &dummy, &gp[1]) &&
-                            link.goal_at(t_arr, &ga[0], &ga[1]);
+        double gp[2] = {0, 0}, ga[2] = {0, 0};
+        const bool have_g = gimbal_at(fr.view.t_sof_ns, &gp[0], &gp[1]) && link.goal_at(t_arr, &ga[0], &ga[1]);
         if (have_g) {
           const double sg[2] = {gsign.pan, gsign.tilt};
           int16_t* e_out[2] = {&la_tx.err_pan, &la_tx.err_tilt};
@@ -788,9 +797,9 @@ int main(int argc, char** argv) {
         gp = &gf;
         if (log.is_open() && (gain_dirty || k_moved)) {   // K actually in use (incl. latency schedule)
           char t[200];
-          std::snprintf(t, sizeof t, "t=%.3f gains k_pan %.2f k_tilt %.2f d %.1f db %.2f/%.2f hold %.0f lead %.0f comp %d ff %.0f sched %d near %.2f box %.1f aim %s",
+          std::snprintf(t, sizeof t, "t=%.3f gains k_pan %.2f k_tilt %.2f d %.1f db %.2f/%.2f hold %.0f lead %.0f comp %d ff %.0f sched %d near %.2f box %.1f aim %s posfb %d",
                         now_ns() * 1e-9, k_eff[0], k_eff[1], d_eff, args.db_pan_deg, args.db_tilt_deg,
-                        args.hold_frac * 100.0, args.link_lead_ms, int(args.comp), ff_eff * 100.0, int(args.sched), near, box_deg, args.aim_best ? "best" : args.aim_raw ? "raw" : "filter");
+                        args.hold_frac * 100.0, args.link_lead_ms, int(args.comp), ff_eff * 100.0, int(args.sched), near, box_deg, args.aim_best ? "best" : args.aim_raw ? "raw" : "filter", int(args.posfb && posfb_used));
           log.note(t);
         }
         gain_dirty = false;
@@ -805,6 +814,12 @@ int main(int argc, char** argv) {
           link_rx_logged = ls.frames;
           RecLinkRx q{ls.t_ns, ls.s.seq_echo, ls.s.guard, ls.s.flags, 0, ls.s.pan_goal, ls.s.tilt_goal, ls.s.rx_ok, ls.s.rx_err};
           log.write(RecType::LINK_RX, q);
+        }
+        const UartLink::PosView pv = link.pos_last();
+        if (pv.valid && pv.frames != link_pos_logged) {
+          link_pos_logged = pv.frames;
+          RecLinkPos q{pv.t_rx, pv.p.pan_pos, pv.p.tilt_pos, pv.p.pan_age, pv.p.tilt_age, pv.p.reads_ok, pv.p.reads_fail, pv.p.cnt, 0};
+          log.write(RecType::LINK_POS, q);
         }
       }
     }
@@ -977,9 +992,9 @@ int main(int argc, char** argv) {
             };
             std::snprintf(b, sizeof b,
                           "\"ctl\":{\"aim_raw\":%s,\"aim_best\":%s,\"comp\":%s,\"ff\":%.0f,\"sched\":%s,\"k_eff_pan\":%.2f,\"k_eff_tilt\":%.2f,\"pipe_ms\":%.1f,"
-                          "\"tau_ms\":%.1f,\"tune\":\"%s\",\"rms_pan\":%.3f,\"rms_tilt\":%.3f,\"near\":%.2f,\"box_deg\":%.1f,\"res\":[",
+                          "\"tau_ms\":%.1f,\"posfb\":%s,\"tune\":\"%s\",\"rms_pan\":%.3f,\"rms_tilt\":%.3f,\"near\":%.2f,\"box_deg\":%.1f,\"res\":[",
                           args.aim_raw ? "true" : "false", args.aim_best ? "true" : "false", args.comp ? "true" : "false", args.ff * 100.0, args.sched ? "true" : "false", k_sent[0], k_sent[1],
-                          sched.pipe_s() * 1e3, sched.tau_s() * 1e3, tune_axis == 0 ? "pan" : tune_axis == 1 ? "tilt" : "idle",
+                          sched.pipe_s() * 1e3, sched.tau_s() * 1e3, posfb_used ? "true" : "false", tune_axis == 0 ? "pan" : tune_axis == 1 ? "tilt" : "idle",
                           std::sqrt(ms_err[0]) * 180 / M_PI, std::sqrt(ms_err[1]) * 180 / M_PI, near, box_deg);
             j += b;
             j += res(tune_res[0]) + "," + res(tune_res[1]) + "]},";

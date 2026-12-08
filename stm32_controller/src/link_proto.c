@@ -173,3 +173,33 @@ int Link_ParseByte(LinkParser_t *p, uint8_t b, uint8_t out[LINK_FRAME_LEN])
     trim(p);
     return 0;
 }
+
+void Link_EncodePos(uint8_t out[LINK_FRAME_LEN], const LinkPos_t *p)
+{
+    out[0] = LINK_SYNC0;
+    out[1] = LINK_SYNC1_UP;
+    out[2] = LINK_TYPE_POS;
+    out[3] = p->cnt;
+    put16(&out[4], p->pan_pos);
+    put16(&out[6], p->tilt_pos);
+    put16(&out[8], p->pan_age);
+    put16(&out[10], p->tilt_age);
+    out[12] = p->reads_ok;
+    out[13] = p->reads_fail;
+    seal(out);
+}
+
+int Link_DecodePos(const uint8_t f[LINK_FRAME_LEN], LinkPos_t *p)
+{
+    if (f[0] != LINK_SYNC0 || f[1] != LINK_SYNC1_UP || f[2] != LINK_TYPE_POS || !crc_ok(f)) {
+        return 0;
+    }
+    p->cnt        = f[3];
+    p->pan_pos    = get16(&f[4]);
+    p->tilt_pos   = get16(&f[6]);
+    p->pan_age    = get16(&f[8]);
+    p->tilt_age   = get16(&f[10]);
+    p->reads_ok   = f[12];
+    p->reads_fail = f[13];
+    return 1;
+}

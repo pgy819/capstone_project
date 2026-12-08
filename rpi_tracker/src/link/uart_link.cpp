@@ -126,6 +126,29 @@ bool UartLink::goal_at(int64_t t, double* pan, double* tilt, double* pan_cps, do
   return true;
 }
 
+bool UartLink::pos_at(int64_t t, int axis, double* count) const {
+  std::lock_guard<std::mutex> lk(mu_);
+  if (axis < 0 || axis > 1 || pos_n_[axis] < 2) return false;
+  const auto& h = pos_[axis];
+  const size_t N = h.size(), n = pos_n_[axis];
+  auto at = [&](size_t k) -> const PosSample& { return h[(pos_head_[axis] + N - n + k) % N]; };   // k = 0 oldest
+  const PosSample& newest = at(n - 1);
+  if (t < at(0).t || t - newest.t > 15000000 || now_ns() - newest.t > 100000000) return false;
+  if (t >= newest.t) { *count = newest.c; return true; }   // hold the newest (no extrapolation)
+  size_t i = n - 1;
+  while (i > 0 && at(i).t > t) --i;
+  const PosSample& a = at(i);
+  const PosSample& b = at(i + 1);
+  const double f = double(t - a.t) / double(std::max<int64_t>(1, b.t - a.t));
+  *count = a.c + f * (b.c - a.c);
+  return true;
+}
+
+UartLink::PosView UartLink::pos_last() const {
+  std::lock_guard<std::mutex> lk(mu_);
+  return pos_last_;
+}
+
 std::vector<UartLink::GoalPoint> UartLink::goals_since(int64_t t_ns) const {
   std::lock_guard<std::mutex> lk(mu_);
   std::vector<GoalPoint> v;
@@ -148,6 +171,26 @@ void UartLink::rx_loop() {
     if (n <= 0) continue;
     for (ssize_t i = 0; i < n; ++i) {
       if (!Link_ParseByte(&p, buf[i], f)) continue;
+      LinkPos_t ps;
+      if (Link_DecodePos(f, &ps)) {
+        // sample time = arrival - frame/USB lag - age carried in the frame (READ left the STM32)
+        const int64_t t_rx = now_ns();
+        std::lock_guard<std::mutex> lk(mu_);
+        const uint16_t c[2] = {ps.pan_pos, ps.tilt_pos}, age[2] = {ps.pan_age, ps.tilt_age};
+        for (int a = 0; a < 2; ++a) {
+          const int64_t ts = t_rx - kStatusLagNs - int64_t(age[a]) * 100000;
+          const size_t N = pos_[a].size();
+          if (pos_n_[a] && pos_[a][(pos_head_[a] + N - 1) % N].t >= ts - 500000) continue;   // same sample again
+          pos_[a][pos_head_[a]] = PosSample{ts, double(c[a])};
+          pos_head_[a] = (pos_head_[a] + 1) % N;
+          pos_n_[a] = std::min(pos_n_[a] + 1, N);
+        }
+        pos_last_.valid = true;
+        pos_last_.t_rx = t_rx;
+        pos_last_.p = ps;
+        pos_last_.frames++;
+        continue;
+      }
       LinkStatus_t s;
       if (!Link_DecodeStatus(f, &s)) continue;
       std::lock_guard<std::mutex> lk(mu_);

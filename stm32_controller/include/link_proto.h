@@ -58,6 +58,13 @@
  *   12  rx_err     u16  CRC / range failures (wraps)
  *   14  crc16
  *
+ *  Uplink POS (STM32 -> Pi), 100 Hz (12-09): measured servo positions (Present Position, 56)
+ *    0 0xAA, 1 0x56, 2 0x83, 3 cnt u8 (frame counter)
+ *    4 pan_pos u16, 6 tilt_pos u16   [servo count]
+ *    8 pan_age u16, 10 tilt_age u16  [0.1 ms] time from the READ leaving the STM32 to this frame
+ *   12 reads_ok u8, 13 reads_fail u8 (wrap)   14 crc16
+ *    The bus READ is appended to the per-tick SYNC WRITE, alternating Pan / Tilt (250 Hz each).
+ *
  * Units: 1 servo count = 2*pi/4096 rad = 0.08789 deg. err_* covers +-2048 counts (+-180 deg) at
  * 1/16 count resolution (0.096 mrad), well below one camera pixel (~0.8 mrad).
  */
@@ -77,6 +84,7 @@ extern "C" {
 #define LINK_TYPE_AIM         0x21u
 #define LINK_TYPE_STATUS      0x81u
 #define LINK_TYPE_GAIN        0x22u
+#define LINK_TYPE_POS         0x83u   /* uplink: measured servo positions (12-09) */
 #define LINK_GAIN_SCALE       100000.0   /* gains are sent as u16 in 1e-5 */
 #define LINK_BAUD_DEFAULT     115200u
 
@@ -142,6 +150,16 @@ typedef struct {
 } LinkStatus_t;
 
 typedef struct {
+    uint8_t  cnt;
+    uint16_t pan_pos;
+    uint16_t tilt_pos;
+    uint16_t pan_age;    /* 0.1 ms */
+    uint16_t tilt_age;
+    uint8_t  reads_ok;
+    uint8_t  reads_fail;
+} LinkPos_t;
+
+typedef struct {
     uint8_t  seq;
     uint16_t kp_pan;     /* 1e-5 */
     uint16_t kd_pan;
@@ -173,6 +191,8 @@ void Link_EncodeGain(uint8_t out[LINK_FRAME_LEN], const LinkGain_t *g);
 int Link_DecodeGain(const uint8_t frame[LINK_FRAME_LEN], LinkGain_t *g);
 /** 1 when frame[] is a valid STATUS frame; fills *s. */
 int Link_DecodeStatus(const uint8_t frame[LINK_FRAME_LEN], LinkStatus_t *s);
+void Link_EncodePos(uint8_t out[LINK_FRAME_LEN], const LinkPos_t *p);
+int Link_DecodePos(const uint8_t frame[LINK_FRAME_LEN], LinkPos_t *p);
 
 void Link_ParserInit(LinkParser_t *p, uint8_t sync1);
 /** Feed one byte. Returns 1 and copies the frame to out[] when the window holds a CRC-valid

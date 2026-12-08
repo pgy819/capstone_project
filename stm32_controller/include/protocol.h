@@ -81,6 +81,7 @@ void Protocol_RequestRxRestart(void);
 
 /** Non-blocking uplink STATUS frame (thread mode). Skipped while the previous one is in flight. */
 void Protocol_SendStatus(const LinkStatus_t *s);
+void Protocol_SendPos(const LinkPos_t *p);   /* uplink POS frame (measured servo positions) */
 #else
 /** Host test helper: returns 1 and pops the packet if g_new_pkt_flag was set. */
 uint8_t Protocol_HostTakePacket(VisionPacket_t *out);

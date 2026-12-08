@@ -57,6 +57,13 @@ class UartLink {
   struct GoalPoint { int64_t t; double pan, tilt; };
   std::vector<GoalPoint> goals_since(int64_t t_ns) const;
 
+  // Measured servo position (uplink POS frames, firmware 12-09+): axis 0 Pan, 1 Tilt, servo count at
+  // CLOCK_MONOTONIC t (interpolated; at most 15 ms beyond the newest sample). False when the
+  // firmware sends none or the data is older than 100 ms.
+  bool pos_at(int64_t t_ns, int axis, double* count) const;
+  struct PosView { bool valid = false; int64_t t_rx = 0; LinkPos_t p{}; uint32_t frames = 0; };
+  PosView pos_last() const;
+
   uint64_t sent() const { return sent_.load(); }
   uint64_t write_errors() const { return werr_.load(); }
   uint64_t stale_flushes() const { return flushes_.load(); }
@@ -72,6 +79,10 @@ class UartLink {
   struct GoalSample { int64_t t; double pan, tilt; };
   std::array<GoalSample, 64> hist_{};
   size_t hist_n_ = 0, hist_head_ = 0;   // ring: newest at hist_head_ - 1
+  struct PosSample { int64_t t; double c; };
+  std::array<std::array<PosSample, 64>, 2> pos_{};
+  size_t pos_n_[2] = {0, 0}, pos_head_[2] = {0, 0};
+  PosView pos_last_;
 };
 
 }  // namespace rcws

@@ -140,6 +140,15 @@ void Protocol_SendStatus(const LinkStatus_t *s)
     Link_EncodeStatus(s_tx, s);
     (void)HAL_UART_Transmit_DMA(s_huart, s_tx, (uint16_t)LINK_FRAME_LEN);
 }
+
+void Protocol_SendPos(const LinkPos_t *p)
+{
+    if (s_huart == 0 || s_huart->gState != HAL_UART_STATE_READY) {
+        return;
+    }
+    Link_EncodePos(s_tx, p);
+    (void)HAL_UART_Transmit_DMA(s_huart, s_tx, (uint16_t)LINK_FRAME_LEN);
+}
 #else
 /* ------------------------------------------------------------------------- */
 /* Host test helper                                                          */

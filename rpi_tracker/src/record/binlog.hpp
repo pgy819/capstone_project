@@ -18,7 +18,7 @@ namespace rcws {
 
 enum class RecType : uint16_t { FRAME = 1, DETBATCH = 2, MEAS = 3, EST = 4, STATE = 5, NCC = 6, NOTE = 7, TRUTH = 8,
                                MOT = 9, AIM = 10, QUAL = 11, TRUTH2 = 12,
-                               LINK_TX = 13, LINK_RX = 14 };
+                               LINK_TX = 13, LINK_RX = 14, LINK_POS = 15 };
 
 #pragma pack(push, 1)
 struct RecFrame {
@@ -110,6 +110,12 @@ struct RecLinkRx {              // STATUS frame from the STM32 (logged when a ne
   int64_t t;                    // reception time
   uint8_t seq_echo, guard, flags, pad;
   uint16_t pan_goal, tilt_goal, rx_ok, rx_err;
+};
+struct RecLinkPos {             // POS frame (measured servo positions, firmware 12-09+)
+  int64_t t;                    // reception time
+  uint16_t pan_pos, tilt_pos;   // servo count
+  uint16_t pan_age, tilt_age;   // 0.1 ms, READ -> frame
+  uint8_t reads_ok, reads_fail, cnt, pad;
 };
 #pragma pack(pop)
 

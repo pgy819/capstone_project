@@ -45,9 +45,12 @@ LINK_TX = np.dtype([("t", "<i8"), ("seq", "<u4"), ("lseq", "u1"), ("mode", "u1")
 LINK_RX = np.dtype([("t", "<i8"), ("seq_echo", "u1"), ("guard", "u1"), ("flags", "u1"), ("pad", "u1"),
                     ("pan_goal", "<u2"), ("tilt_goal", "<u2"), ("rx_ok", "<u2"), ("rx_err", "<u2")])
 
+LINK_POS = np.dtype([("t", "<i8"), ("pan_pos", "<u2"), ("tilt_pos", "<u2"), ("pan_age", "<u2"), ("tilt_age", "<u2"),
+                     ("reads_ok", "u1"), ("reads_fail", "u1"), ("cnt", "u1"), ("pad", "u1")])   # firmware 12-09+
+
 TYPES = {1: ("frame", FRAME), 3: ("meas", MEAS), 4: ("est", EST), 5: ("state", STATE), 6: ("ncc", NCC), 8: ("truth", TRUTH),
          9: ("mot", MOT), 10: ("aim", AIM), 11: ("qual", QUAL), 12: ("truth2", TRUTH2), 13: ("link_tx", LINK_TX),
-         14: ("link_rx", LINK_RX)}
+         14: ("link_rx", LINK_RX), 15: ("link_pos", LINK_POS)}
 GUARD_STATES = ["RUN", "HOLD", "TORQUE_OFF", "RAMP", "ESTOP"]
 MOT_STATES = ["TENT", "CONF", "OVERLAP", "OCCL", "EXIT", "AMBIG", "LOST"]
 AIM_MODES = ["HOLD", "FOLLOW", "PREDICT"]
