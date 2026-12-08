@@ -269,6 +269,11 @@ int main(int argc, char** argv) {
   // linear in between (no switching point to chatter on), box size smoothed over ~0.3 s.
   constexpr double kNearFromDeg = 15.0, kNearFullDeg = 35.0, kNearK = 0.5, kNearD = 0.3;
   double box_deg = 0.0, near = 0.0;
+  // Demo safety (field 2026-12-08, 4 h demo with visitors): a phone held right at the lens (box over
+  // kTooCloseDeg) is not tracked at all - the gimbal holds still; with no target for kIdleHomeS the
+  // gimbal returns slowly to the front instead of resting at an extreme angle for hours.
+  constexpr double kTooCloseDeg = 50.0, kIdleHomeS = 10.0;
+  int64_t t_last_follow = 0;
   constexpr double kFfDeadband = 2.0 * M_PI / 180;   // still target: no drift from box jitter
   constexpr double kFfMax = 60.0 * M_PI / 180;       // never feed more than 60 deg/s
   double k_sent[2] = {0, 0}, d_sent = 0;
@@ -607,13 +612,30 @@ int main(int argc, char** argv) {
       // STM32 deadband: an axis at rest starts when |err| leaves frac x box size, a moving axis keeps
       // correcting until |err| < kHoldStopRatio x that zone for kHoldStopDwell frames. A hard zone
       // alone made the gimbal park on the zone edge and toggle there on box jitter.
-      if (tune_axis < 0 && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT)) {
+      if (tune_axis < 0 && op.mode() == OpMode::AUTO && !op.estopped()) {
+        const bool following = la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT;
+        if (following && box_deg >= kTooCloseDeg) {          // too close: hold still, do not chase
+          la_tx.mode = LINK_MODE_HOLD;
+          la_tx.err_pan = la_tx.err_tilt = 0;
+          la_tx.rate_pan = la_tx.rate_tilt = 0;
+          la_tx.flags = uint8_t(la_tx.flags & ~(LINK_F_RATE_FF | LINK_F_SELF_COMP));
+        } else if (following) {
+          t_last_follow = t_now;
+        }
+        if (!following && t_last_follow && (t_now - t_last_follow) * 1e-9 > kIdleHomeS) {
+          la_tx = LinkAim_t{};                                // no target for a while: slow return home
+          la_tx.seq = la.seq;
+          la_tx.mode = LINK_MODE_HOME;
+          la_tx.flags = uint8_t(LINK_F_OPERATOR_HOLD | (la.flags & (LINK_F_LASER_ON | LINK_F_ESTOP_CLEAR)));
+        }
+      }
+      if (tune_axis < 0 && (la_tx.mode == LINK_MODE_FOLLOW || la_tx.mode == LINK_MODE_PREDICT)) {
         // a box cut by the image edge moves as the gimbal turns even if the target does not:
         // correct only half of that axis' error until the whole target is in view again
         if (edge_x) la_tx.err_pan = int16_t(la_tx.err_pan / 2);
         if (edge_y) la_tx.err_tilt = int16_t(la_tx.err_tilt / 2);
       }
-      if (tune_axis < 0 && (la.mode == LINK_MODE_FOLLOW || la.mode == LINK_MODE_PREDICT) && args.hold_frac > 0) {
+      if (tune_axis < 0 && (la_tx.mode == LINK_MODE_FOLLOW || la_tx.mode == LINK_MODE_PREDICT) && args.hold_frac > 0) {
         if (const auto bx = per.target_box()) {
           const double per_px = kCountsPerRad * LINK_ERR_SCALE / std::max(1.0, cam.fx());   // 1/16 count per px
           // Soft and capped (field 2026-12-08): the zone used to grow with the box without limit
