@@ -31,6 +31,14 @@ extern UART_HandleTypeDef huart2;
 #define S2_FAR_LIMIT         (S2_STEP_LIMIT + 100)                    /* refuse torque beyond this */
 #define S2_IMU_HOLD_MS       25u          /* 5 report periods */
 #define S2_IMU_FAULT_MS      500u
+/* 12-10: IMU gaps (loose INT contact, noise from the legs) no longer drop the legs. RUN -> neutral at the
+   ramp speed, RUN again after the IMU has been fresh for S2_IMU_RESUME_TICKS. Only more than
+   S2_IMU_DROP_MAX gaps within S2_IMU_DROP_WIN_TICKS give the old fault (legs off). */
+#define S2_IMU_RESUME_TICKS  150u         /* 0.3 s of fresh samples before RUN again */
+#define S2_IMU_ENTER_TICKS   25u          /* RUN needs at least 50 ms of fresh samples in any case */
+#define S2_IMU_DROP_MAX      6u
+#define S2_IMU_DROP_WIN_TICKS 30000u      /* 60 s */
+#define S2_TEMP_TRIP_READS   2u           /* consecutive reads over the limit (one bad read was seen: 90 C, err 0) */
 #define S2_STATUS_EVERY      25u          /* one status READ per 50 ms -> each leg every 150 ms */
 #define S2_TORQUE_REPEAT     25u
 #define S2_VOLT_FRAC_PCT     80u          /* low-voltage fault below 80 % of the supply measured at boot */
@@ -86,6 +94,7 @@ typedef struct {
     uint8_t  volt_dv, temp, status, err;
     uint8_t  fresh;                       /* set on every good read */
     uint8_t  over_load;
+    uint8_t  over_temp;
 } LegStatus_t;
 
 static S2Mount_t   g_mount;
@@ -120,6 +129,11 @@ static volatile uint32_t g_isr_max, g_isr_avg;
 /* thread -> TIM2 requests */
 static volatile uint8_t req_start, req_stop, req_dirtest = 0xFFu;
 static volatile uint8_t g_level_on = 0u;     /* boot = hold neutral; 's2 level on' starts RUN */
+static volatile uint8_t g_imu_wait;          /* RUN left because of an IMU gap: resume when fresh again */
+static volatile uint8_t g_imu_drops;         /* IMU gaps ridden out since boot (wraps) */
+static uint32_t g_drop_tick[S2_IMU_DROP_MAX + 1u];
+static uint8_t  g_drop_i;
+static uint32_t g_imu_fresh_ticks;           /* consecutive ticks with a sample younger than S2_IMU_HOLD_MS */
 
 /* step test ('s2 step'): reference tilt injected into the leveller, response recorded at 250 Hz.
    TIM2 writes the buffer while st_state == 1; the thread reads it only when st_state is 2 or 3. */
@@ -425,7 +439,10 @@ static void handle_status(void)
     const uint8_t f_before = g_fault;
     if (L->status || L->err)            { fault(F_ERRBITS); }
     else if (L->volt_dv < g_vmin_dv)      { fault(F_VOLT); }
-    else if (L->temp >= S2_TEMP_MAX_C)    { fault(F_TEMP); }
+    else {
+        L->over_temp = (uint8_t)((L->temp >= S2_TEMP_MAX_C) ? L->over_temp + 1u : 0u);
+        if (L->over_temp >= S2_TEMP_TRIP_READS) { fault(F_TEMP); }
+    }
     L->over_load = (uint8_t)((L->load > S2_LOAD_MAX_PERMIL || L->load < -S2_LOAD_MAX_PERMIL) ? L->over_load + 1u : 0u);
     if (L->over_load >= 3u) {
         fault(F_LOAD);
@@ -436,19 +453,50 @@ static void handle_status(void)
     }
 }
 
+static uint32_t imu_age_ms(void)
+{
+    BnoSample_t s;
+    if (!Bno_Latest(&s)) {
+        return 0xFFFFFFFFu;
+    }
+    const int32_t dcyc = (int32_t)(DWT->CYCCNT - s.t_cyc);
+    return (dcyc > 0) ? (uint32_t)dcyc / (SystemCoreClock / 1000u) : 0u;
+}
+
+static void step_end(uint8_t st);
+
+/* TIM2: the IMU went quiet for S2_IMU_FAULT_MS while levelling */
+static void imu_lost(void)
+{
+    g_drop_tick[g_drop_i % (S2_IMU_DROP_MAX + 1u)] = g_tick;
+    g_drop_i++;
+    g_imu_drops++;
+    uint32_t n = 0u;
+    for (uint32_t k = 0u; k <= S2_IMU_DROP_MAX && k < g_drop_i; k++) {
+        if (g_tick - g_drop_tick[k] < S2_IMU_DROP_WIN_TICKS) { n++; }
+    }
+    if (n > S2_IMU_DROP_MAX) {
+        fault(F_IMU);                     /* gaps keep coming: legs off as before */
+        return;
+    }
+    if (st_state == 1u) { step_end(3u); }
+    g_imu_wait = 1u;
+    set_state(S2S_RAMP_IN);               /* neutral at the ramp speed; NEUTRAL resumes RUN */
+}
+
 static void level_step(void)
 {
     BnoSample_t s;
     uint8_t flags = 0u;
     if (!Bno_Latest(&s)) {
-        fault(F_IMU);
+        imu_lost();
         return;
     }
     const int32_t dcyc = (int32_t)(DWT->CYCCNT - s.t_cyc);    /* copy taken first; TIM2 outranks the IMU IRQ */
     const uint32_t age_ms = (dcyc > 0) ? (uint32_t)dcyc / (SystemCoreClock / 1000u) : 0u;
     t_imu_age_ms = age_ms;
     if (age_ms > S2_IMU_FAULT_MS) {
-        fault(F_IMU);
+        imu_lost();
         return;
     }
     if (age_ms > S2_IMU_HOLD_MS) {
@@ -611,6 +659,7 @@ void Stage2_Tick(uint8_t estop)
         return;                           /* legs never answered: Stage 2 stays off the bus */
     }
     handle_status();
+    g_imu_fresh_ticks = (imu_age_ms() <= S2_IMU_HOLD_MS) ? g_imu_fresh_ticks + 1u : 0u;
     if ((g_tick % S2_STATUS_EVERY) == 0u) {
         Bus_Read(k_ids[g_rr % 3u], STS_ADDR_STATUS_BLOCK, STS_STATUS_BLOCK_LEN);
         g_rr++;
@@ -706,10 +755,12 @@ void Stage2_Tick(uint8_t estop)
         }
         (void)ramp_to(tgt);
         if (g_level_on && g_mount_ok && g_dir_ok && g_imu_ok && g_dirtest_leg >= 3u &&
+            g_imu_fresh_ticks >= (g_imu_wait ? S2_IMU_RESUME_TICKS : S2_IMU_ENTER_TICKS) &&
             fabsf(g_goal[0] - S2_NEUTRAL) < 0.5f && fabsf(g_goal[1] - S2_NEUTRAL) < 0.5f &&
             fabsf(g_goal[2] - S2_NEUTRAL) < 0.5f) {
             S2_CtrlReset(&g_ctrl);
             osc_reset();
+            g_imu_wait = 0u;
             set_state(S2S_RUN);
         }
         break;
@@ -755,6 +806,56 @@ void Stage2_IsrCycles(uint32_t cycles)
 S2State_t Stage2_State(void)
 {
     return g_state;
+}
+
+/* thread context: web page (Pi -> S2CMD frame) */
+void Stage2_Command(uint8_t cmd)
+{
+    if (cmd == LINK_S2CMD_LEVEL_ON) {
+        g_level_on = 1u;
+        if (g_state == S2S_OFF && g_fault != F_START_RANGE && g_fault != F_NO_LEGS) { req_start = 1u; }
+    } else if (cmd == LINK_S2CMD_LEVEL_OFF) {
+        g_level_on = 0u;
+    } else if (cmd == LINK_S2CMD_RESTART) {
+        g_level_on = 1u;
+        if (g_state == S2S_OFF) { req_start = 1u; }
+    }
+}
+
+static int16_t cdeg_sat(float rad)
+{
+    float c = rad * (18000.0f / 3.14159265f);
+    if (c > 32000.0f) { c = 32000.0f; }
+    if (c < -32000.0f) { c = -32000.0f; }
+    return (int16_t)c;
+}
+
+/* thread context: uplink telemetry */
+void Stage2_Telemetry(LinkS2_t *s, LinkS2Legs_t *l)
+{
+    const uint32_t age = imu_age_ms();
+    s->state = (uint8_t)g_state;
+    s->fault = g_fault;
+    s->flags = (uint8_t)((g_level_on ? 1u : 0u) | (age <= S2_IMU_HOLD_MS ? 2u : 0u) |
+                         ((t_flags & 1u) ? 4u : 0u) | ((t_flags & 2u) ? 8u : 0u) | ((t_flags & 4u) ? 16u : 0u) |
+                         (g_imu_wait ? 32u : 0u));
+    s->imu_drops = g_imu_drops;
+    const uint8_t run = (g_state == S2S_RUN) ? 1u : 0u;
+    s->tilt_r = run ? cdeg_sat(t_tilt[0]) : 0;
+    s->tilt_p = run ? cdeg_sat(t_tilt[1]) : 0;
+    s->u_r = run ? cdeg_sat(t_u[0]) : 0;
+    s->u_p = run ? cdeg_sat(t_u[1]) : 0;
+    uint8_t vmin = 255u, lmax = 0u;
+    for (int i = 0; i < 3; i++) {
+        l->temp[i] = g_leg[i].temp;
+        if (g_leg[i].volt_dv && g_leg[i].volt_dv < vmin) { vmin = g_leg[i].volt_dv; }
+        const int16_t a = (int16_t)(g_leg[i].load < 0 ? -g_leg[i].load : g_leg[i].load);   /* 0.1 % */
+        if (a / 10 > lmax) { lmax = (uint8_t)(a / 10 > 255 ? 255 : a / 10); }
+    }
+    l->volt_min_dv = (vmin == 255u) ? 0u : vmin;
+    l->load_max_pct = lmax;
+    l->imu_age_ms = (uint8_t)(age > 255u ? 255u : age);
+    l->imu_recoveries = (uint8_t)Bno_Stats()->recoveries;
 }
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -1031,6 +1132,7 @@ static void print_stat(void)
     vput("  flags "); vput_i(t_flags);
     vput("\r\n supply at boot V "); vput_f(g_vboot_dv / 10.0f, 1); vput("  low-voltage fault below V "); vput_f(g_vmin_dv / 10.0f, 1);
     vput("\r\n limit-cycle resets "); vput_i((int32_t)g_osc_resets);
+    vput("  imu gaps ridden out "); vput_i((int32_t)g_imu_drops); if (g_imu_wait) { vput(" (waiting for the IMU)"); }
     vput("\r\n gains kp "); vput_f(g_cfg.kp, 3); vput(" ki "); vput_f(g_cfg.ki, 2); vput(" kd "); vput_f(g_cfg.kd, 4);
     vput("\r\n imu ");
     vput(g_imu_ok ? "ok" : "NOT OK");

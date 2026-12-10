@@ -21,6 +21,7 @@ volatile uint8_t        g_new_pkt_flag   = 0u;
 volatile uint32_t       g_comm_watchdog  = COMM_WATCHDOG_LIMIT + 1u;
 volatile LinkGain_t     g_gain_pkt       = { 0u, 0u, 0u, 0u, 0u, 0u, 0u };
 volatile uint8_t        g_new_gain_flag  = 0u;
+volatile uint8_t        g_s2_cmd         = 0u;   /* LINK_S2CMD_*, 0 = none (consumed by the main loop) */
 
 volatile uint32_t g_proto_ok_count  = 0u;
 volatile uint32_t g_proto_err_count = 0u;
@@ -63,6 +64,11 @@ void Protocol_ParseByte(uint8_t b)
         g_gain_pkt.db_tilt = gn.db_tilt;
         g_new_gain_flag    = 1u;
         __enable_irq();
+        return;
+    }
+    LinkS2Cmd_t c2;
+    if (Link_DecodeS2Cmd(f, &c2)) {          /* Stage 2 on/off from the web page (rcws5; ignored otherwise) */
+        g_s2_cmd = c2.cmd;
         return;
     }
     LinkAim_t a;
@@ -138,6 +144,24 @@ void Protocol_SendStatus(const LinkStatus_t *s)
         return;
     }
     Link_EncodeStatus(s_tx, s);
+    (void)HAL_UART_Transmit_DMA(s_huart, s_tx, (uint16_t)LINK_FRAME_LEN);
+}
+
+void Protocol_SendS2(const LinkS2_t *p)
+{
+    if (s_huart == 0 || s_huart->gState != HAL_UART_STATE_READY) {
+        return;
+    }
+    Link_EncodeS2(s_tx, p);
+    (void)HAL_UART_Transmit_DMA(s_huart, s_tx, (uint16_t)LINK_FRAME_LEN);
+}
+
+void Protocol_SendS2Legs(const LinkS2Legs_t *p)
+{
+    if (s_huart == 0 || s_huart->gState != HAL_UART_STATE_READY) {
+        return;
+    }
+    Link_EncodeS2Legs(s_tx, p);
     (void)HAL_UART_Transmit_DMA(s_huart, s_tx, (uint16_t)LINK_FRAME_LEN);
 }
 

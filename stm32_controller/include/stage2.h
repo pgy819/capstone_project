@@ -56,6 +56,12 @@ void Stage2_IsrCycles(uint32_t cycles);
 
 S2State_t Stage2_State(void);
 
+#include "link_proto.h"
+/** Thread context. cmd = LINK_S2CMD_LEVEL_ON / _OFF / _RESTART (web page via the Pi link). */
+void Stage2_Command(uint8_t cmd);
+/** Thread context. Snapshot for the uplink S2 / S2LEGS frames. */
+void Stage2_Telemetry(LinkS2_t *s, LinkS2Legs_t *l);
+
 #ifdef __cplusplus
 }
 #endif

@@ -144,6 +144,24 @@ bool UartLink::pos_at(int64_t t, int axis, double* count) const {
   return true;
 }
 
+UartLink::S2View UartLink::s2_last() const {
+  std::lock_guard<std::mutex> lk(mu_);
+  return s2_;
+}
+
+void UartLink::send_s2cmd(uint8_t cmd) {
+  if (fd_ < 0) return;
+  LinkS2Cmd_t c{uint8_t(s2_seq_++), cmd};
+  uint8_t b[LINK_FRAME_LEN];
+  Link_EncodeS2Cmd(b, &c);
+  // twice: a lost command frame is not repeated otherwise (the STM32 applies it idempotently)
+  for (int k = 0; k < 2; ++k) {
+    const ssize_t n = ::write(fd_, b, LINK_FRAME_LEN);
+    if (n == ssize_t(LINK_FRAME_LEN)) sent_++;
+    else werr_++;
+  }
+}
+
 UartLink::PosView UartLink::pos_last() const {
   std::lock_guard<std::mutex> lk(mu_);
   return pos_last_;
@@ -171,6 +189,22 @@ void UartLink::rx_loop() {
     if (n <= 0) continue;
     for (ssize_t i = 0; i < n; ++i) {
       if (!Link_ParseByte(&p, buf[i], f)) continue;
+      LinkS2_t s2f;
+      LinkS2Legs_t lg;
+      if (Link_DecodeS2(f, &s2f)) {
+        std::lock_guard<std::mutex> lk(mu_);
+        s2_.valid = true;
+        s2_.t_rx = now_ns();
+        s2_.s = s2f;
+        continue;
+      }
+      if (Link_DecodeS2Legs(f, &lg)) {
+        std::lock_guard<std::mutex> lk(mu_);
+        s2_.legs_valid = true;
+        s2_.t_legs = now_ns();
+        s2_.legs = lg;
+        continue;
+      }
       LinkPos_t ps;
       if (Link_DecodePos(f, &ps)) {
         // sample time = arrival - frame/USB lag - age carried in the frame (READ left the STM32)

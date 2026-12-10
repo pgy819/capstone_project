@@ -489,6 +489,16 @@ int main(int argc, char** argv) {
         const bool on = web::json_str(cmd, "value").value_or("") == "on";
         say = op.set_laser(on, tc) ? (on ? "Laser: ON" : "Laser: OFF") : "Laser rejected: clear E-STOP first";
       }
+      else if (k == "s2") {   // Stage 2 levelling (rcws5 firmware)
+        const std::string a = web::json_str(cmd, "action").value_or("");
+        const uint8_t c = a == "on" ? LINK_S2CMD_LEVEL_ON : a == "off" ? LINK_S2CMD_LEVEL_OFF : a == "restart" ? LINK_S2CMD_RESTART : 0;
+        if (c && link.is_open()) {
+          link.send_s2cmd(c);
+          say = a == "on" ? "Levelling on" : a == "off" ? "Levelling off (neutral)" : "Levelling restart";
+        } else {
+          say = "Levelling command not sent (no STM32 link)";
+        }
+      }
       else if (k == "estop") { op.estop(tc); say = "E-STOP (software): servo torque off, laser off"; }
       else if (k == "estop_clear") { op.estop_clear(tc); say = "E-STOP cleared: Manual mode, servos ramping back"; }
       else if (k == "class") {
@@ -998,6 +1008,28 @@ int main(int argc, char** argv) {
                           std::sqrt(ms_err[0]) * 180 / M_PI, std::sqrt(ms_err[1]) * 180 / M_PI, near, box_deg);
             j += b;
             j += res(tune_res[0]) + "," + res(tune_res[1]) + "]},";
+          }
+          {   // Stage 2 (rcws5 firmware): levelling state, platform tilt, legs
+            const UartLink::S2View v = link.s2_last();
+            if (v.valid && tw - v.t_rx < 1000000000LL) {
+              static const char* const kS2State[] = {"OFF", "RECOVER", "RAMP_IN", "NEUTRAL", "RUN", "RAMP_OUT", "ESTOP"};
+              static const char* const kS2Fault[] = {"none", "imu stale", "ik", "low voltage", "over temperature", "overload",
+                                                     "servo error bits", "status reads failing", "crank out of range", "legs not answering"};
+              const bool legs = v.legs_valid && tw - v.t_legs < 2000000000LL;
+              std::snprintf(b, sizeof b,
+                            "\"s2\":{\"state\":\"%s\",\"fault\":\"%s\",\"level\":%s,\"imu_fresh\":%s,\"imu_wait\":%s,\"sat\":%s,"
+                            "\"base_over\":%s,\"imu_drops\":%u,\"tilt_r\":%.2f,\"tilt_p\":%.2f,\"u_r\":%.2f,\"u_p\":%.2f,"
+                            "\"legs\":%s,\"temp\":[%u,%u,%u],\"volt\":%.1f,\"load\":%u,\"imu_age\":%u,\"imu_rec\":%u},",
+                            v.s.state < 7 ? kS2State[v.s.state] : "?", v.s.fault < 10 ? kS2Fault[v.s.fault] : "?",
+                            (v.s.flags & 1) ? "true" : "false", (v.s.flags & 2) ? "true" : "false", (v.s.flags & 32) ? "true" : "false",
+                            (v.s.flags & 8) ? "true" : "false", (v.s.flags & 16) ? "true" : "false", unsigned(v.s.imu_drops),
+                            v.s.tilt_r * 0.01, v.s.tilt_p * 0.01, v.s.u_r * 0.01, v.s.u_p * 0.01, legs ? "true" : "false",
+                            unsigned(v.legs.temp[0]), unsigned(v.legs.temp[1]), unsigned(v.legs.temp[2]), v.legs.volt_min_dv * 0.1,
+                            unsigned(v.legs.load_max_pct), unsigned(v.legs.imu_age_ms), unsigned(v.legs.imu_recoveries));
+              j += b;
+            } else {
+              j += "\"s2\":null,";
+            }
           }
           if (link.is_open()) {
             const LinkStatusView ls = link.status();

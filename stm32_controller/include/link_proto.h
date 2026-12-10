@@ -65,6 +65,15 @@
  *   12 reads_ok u8, 13 reads_fail u8 (wrap)   14 crc16
  *    The bus READ is appended to the per-tick SYNC WRITE, alternating Pan / Tilt (250 Hz each).
  *
+ *  Stage 2 (12-10, env rcws5 only):
+ *   Uplink S2 (0x84), 10 Hz: 3 state | fault<<4, 4 flags (bit0 level on, bit1 IMU fresh, bit2 hold,
+ *     bit3 saturated, bit4 base beyond 20 deg, bit5 waiting for the IMU), 5 imu_drops u8 (auto
+ *     resumes since boot), 6 tilt_r, 8 tilt_p, 10 u_r, 12 u_p  [i16, 0.01 deg]   14 crc
+ *     tilt = platform tilt (levelling error), u = platform command relative to the base (~ -base tilt)
+ *   Uplink S2LEGS (0x85), 2 Hz: 3..5 temp C (ID3..5), 6 min volt [0.1 V], 7 max |load| [%],
+ *     8 imu_age [ms, 255 = >= 255], 9 imu_recoveries u8, 10..13 reserved   14 crc
+ *   Downlink S2CMD (0x23): 3 seq, 4 cmd (1 level on, 2 level off, 3 restart)   14 crc
+ *
  * Units: 1 servo count = 2*pi/4096 rad = 0.08789 deg. err_* covers +-2048 counts (+-180 deg) at
  * 1/16 count resolution (0.096 mrad), well below one camera pixel (~0.8 mrad).
  */
@@ -85,6 +94,12 @@ extern "C" {
 #define LINK_TYPE_STATUS      0x81u
 #define LINK_TYPE_GAIN        0x22u
 #define LINK_TYPE_POS         0x83u   /* uplink: measured servo positions (12-09) */
+#define LINK_TYPE_S2          0x84u   /* uplink: Stage 2 levelling state (12-10, env rcws5) */
+#define LINK_TYPE_S2LEGS      0x85u   /* uplink: Stage 2 leg servo status (12-10) */
+#define LINK_TYPE_S2CMD       0x23u   /* downlink: Stage 2 command (12-10) */
+#define LINK_S2CMD_LEVEL_ON   1u
+#define LINK_S2CMD_LEVEL_OFF  2u
+#define LINK_S2CMD_RESTART    3u      /* clear a fault, torque on, levelling on */
 #define LINK_GAIN_SCALE       100000.0   /* gains are sent as u16 in 1e-5 */
 #define LINK_BAUD_DEFAULT     115200u
 
@@ -160,6 +175,24 @@ typedef struct {
 } LinkPos_t;
 
 typedef struct {
+    uint8_t  state, fault, flags, imu_drops;
+    int16_t  tilt_r, tilt_p, u_r, u_p;   /* 0.01 deg */
+} LinkS2_t;
+
+typedef struct {
+    uint8_t  temp[3];
+    uint8_t  volt_min_dv;
+    uint8_t  load_max_pct;
+    uint8_t  imu_age_ms;
+    uint8_t  imu_recoveries;
+} LinkS2Legs_t;
+
+typedef struct {
+    uint8_t  seq;
+    uint8_t  cmd;
+} LinkS2Cmd_t;
+
+typedef struct {
     uint8_t  seq;
     uint16_t kp_pan;     /* 1e-5 */
     uint16_t kd_pan;
@@ -193,6 +226,12 @@ int Link_DecodeGain(const uint8_t frame[LINK_FRAME_LEN], LinkGain_t *g);
 int Link_DecodeStatus(const uint8_t frame[LINK_FRAME_LEN], LinkStatus_t *s);
 void Link_EncodePos(uint8_t out[LINK_FRAME_LEN], const LinkPos_t *p);
 int Link_DecodePos(const uint8_t frame[LINK_FRAME_LEN], LinkPos_t *p);
+void Link_EncodeS2(uint8_t out[LINK_FRAME_LEN], const LinkS2_t *s);
+int Link_DecodeS2(const uint8_t frame[LINK_FRAME_LEN], LinkS2_t *s);
+void Link_EncodeS2Legs(uint8_t out[LINK_FRAME_LEN], const LinkS2Legs_t *l);
+int Link_DecodeS2Legs(const uint8_t frame[LINK_FRAME_LEN], LinkS2Legs_t *l);
+void Link_EncodeS2Cmd(uint8_t out[LINK_FRAME_LEN], const LinkS2Cmd_t *c);
+int Link_DecodeS2Cmd(const uint8_t frame[LINK_FRAME_LEN], LinkS2Cmd_t *c);
 
 void Link_ParserInit(LinkParser_t *p, uint8_t sync1);
 /** Feed one byte. Returns 1 and copies the frame to out[] when the window holds a CRC-valid

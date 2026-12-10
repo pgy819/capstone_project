@@ -56,6 +56,7 @@ extern volatile uint32_t       g_comm_watchdog;
 /* Latest GAIN frame (web tuning), applied by TIM2_IRQHandler at the next tick. */
 extern volatile LinkGain_t     g_gain_pkt;
 extern volatile uint8_t        g_new_gain_flag;
+extern volatile uint8_t        g_s2_cmd;          /* LINK_S2CMD_* from the Pi, 0 = none */
 
 /* Diagnostics (sent in the uplink) */
 extern volatile uint32_t g_proto_ok_count;
@@ -82,6 +83,8 @@ void Protocol_RequestRxRestart(void);
 /** Non-blocking uplink STATUS frame (thread mode). Skipped while the previous one is in flight. */
 void Protocol_SendStatus(const LinkStatus_t *s);
 void Protocol_SendPos(const LinkPos_t *p);   /* uplink POS frame (measured servo positions) */
+void Protocol_SendS2(const LinkS2_t *p);      /* uplink Stage 2 state (rcws5) */
+void Protocol_SendS2Legs(const LinkS2Legs_t *p);
 #else
 /** Host test helper: returns 1 and pops the packet if g_new_pkt_flag was set. */
 uint8_t Protocol_HostTakePacket(VisionPacket_t *out);

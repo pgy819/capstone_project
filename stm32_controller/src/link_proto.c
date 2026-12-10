@@ -203,3 +203,86 @@ int Link_DecodePos(const uint8_t f[LINK_FRAME_LEN], LinkPos_t *p)
     p->reads_fail = f[13];
     return 1;
 }
+
+static void head(uint8_t *f, uint8_t sync1, uint8_t type)
+{
+    for (uint32_t i = 0u; i < LINK_FRAME_LEN; i++) { f[i] = 0u; }
+    f[0] = LINK_SYNC0;
+    f[1] = sync1;
+    f[2] = type;
+}
+
+void Link_EncodeS2(uint8_t out[LINK_FRAME_LEN], const LinkS2_t *s)
+{
+    head(out, LINK_SYNC1_UP, LINK_TYPE_S2);
+    out[3] = (uint8_t)((s->state & 0x0Fu) | (uint8_t)(s->fault << 4));
+    out[4] = s->flags;
+    out[5] = s->imu_drops;
+    put16(&out[6], (uint16_t)s->tilt_r);
+    put16(&out[8], (uint16_t)s->tilt_p);
+    put16(&out[10], (uint16_t)s->u_r);
+    put16(&out[12], (uint16_t)s->u_p);
+    seal(out);
+}
+
+int Link_DecodeS2(const uint8_t f[LINK_FRAME_LEN], LinkS2_t *s)
+{
+    if (f[0] != LINK_SYNC0 || f[1] != LINK_SYNC1_UP || f[2] != LINK_TYPE_S2 || !crc_ok(f)) {
+        return 0;
+    }
+    s->state     = (uint8_t)(f[3] & 0x0Fu);
+    s->fault     = (uint8_t)(f[3] >> 4);
+    s->flags     = f[4];
+    s->imu_drops = f[5];
+    s->tilt_r    = (int16_t)get16(&f[6]);
+    s->tilt_p    = (int16_t)get16(&f[8]);
+    s->u_r       = (int16_t)get16(&f[10]);
+    s->u_p       = (int16_t)get16(&f[12]);
+    return 1;
+}
+
+void Link_EncodeS2Legs(uint8_t out[LINK_FRAME_LEN], const LinkS2Legs_t *l)
+{
+    head(out, LINK_SYNC1_UP, LINK_TYPE_S2LEGS);
+    out[3] = l->temp[0];
+    out[4] = l->temp[1];
+    out[5] = l->temp[2];
+    out[6] = l->volt_min_dv;
+    out[7] = l->load_max_pct;
+    out[8] = l->imu_age_ms;
+    out[9] = l->imu_recoveries;
+    seal(out);
+}
+
+int Link_DecodeS2Legs(const uint8_t f[LINK_FRAME_LEN], LinkS2Legs_t *l)
+{
+    if (f[0] != LINK_SYNC0 || f[1] != LINK_SYNC1_UP || f[2] != LINK_TYPE_S2LEGS || !crc_ok(f)) {
+        return 0;
+    }
+    l->temp[0] = f[3];
+    l->temp[1] = f[4];
+    l->temp[2] = f[5];
+    l->volt_min_dv = f[6];
+    l->load_max_pct = f[7];
+    l->imu_age_ms = f[8];
+    l->imu_recoveries = f[9];
+    return 1;
+}
+
+void Link_EncodeS2Cmd(uint8_t out[LINK_FRAME_LEN], const LinkS2Cmd_t *c)
+{
+    head(out, LINK_SYNC1_DOWN, LINK_TYPE_S2CMD);
+    out[3] = c->seq;
+    out[4] = c->cmd;
+    seal(out);
+}
+
+int Link_DecodeS2Cmd(const uint8_t f[LINK_FRAME_LEN], LinkS2Cmd_t *c)
+{
+    if (f[0] != LINK_SYNC0 || f[1] != LINK_SYNC1_DOWN || f[2] != LINK_TYPE_S2CMD || !crc_ok(f)) {
+        return 0;
+    }
+    c->seq = f[3];
+    c->cmd = f[4];
+    return 1;
+}
