@@ -333,6 +333,11 @@ int main(void)
         Led_Task();
 #ifdef RCWS_STAGE2
         Stage2_Poll();      /* IMU watchdog, VCP console, calibration capture */
+        if (g_s2_cmd) {     /* web page: levelling on / off / restart (Pi link S2CMD frame) */
+            const uint8_t c = g_s2_cmd;
+            g_s2_cmd = 0u;
+            Stage2_Command(c);
+        }
 #endif
     }
 #endif
@@ -817,20 +822,32 @@ static void Status_Task(void)
 {
     static uint32_t last = 0u;
     const uint32_t now = HAL_GetTick();
-#ifdef S1_POSFB
-    /* 5 ms slots: STATUS every 4th (50 Hz), POS on odd slots (100 Hz); one 16 B frame (1.4 ms at
-       115200) per slot, so the TX DMA is always free. */
+#if defined(S1_POSFB) || defined(RCWS_STAGE2)
+    /* 5 ms slots, one 16 B frame (1.4 ms at 115200) per slot so the TX DMA is always free:
+       STATUS slot % 4 == 0 (50 Hz); POS odd slots (100 Hz, Stage 1 build); S2 slot % 20 == 2 (10 Hz)
+       and S2LEGS slot % 100 == 6 (2 Hz) in the rcws5 build. */
     static uint32_t slot = 0u;
     if ((now - last) < 5u) {
         return;
     }
     last = now;
     slot++;
+#ifdef S1_POSFB
     if (slot & 1u) {
         Pos_Send();
         return;
     }
-    if (slot & 2u) {
+#endif
+#ifdef RCWS_STAGE2
+    if ((slot % 20u) == 2u || (slot % 100u) == 6u) {
+        LinkS2_t s2;
+        LinkS2Legs_t lg;
+        Stage2_Telemetry(&s2, &lg);
+        if ((slot % 20u) == 2u) { Protocol_SendS2(&s2); } else { Protocol_SendS2Legs(&lg); }
+        return;
+    }
+#endif
+    if (slot & 3u) {
         return;
     }
 #else

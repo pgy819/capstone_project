@@ -64,6 +64,11 @@ class UartLink {
   struct PosView { bool valid = false; int64_t t_rx = 0; LinkPos_t p{}; uint32_t frames = 0; };
   PosView pos_last() const;
 
+  // Stage 2 (rcws5 firmware, 12-10): state 10 Hz + legs 2 Hz; command levelling on / off / restart
+  struct S2View { bool valid = false; int64_t t_rx = 0; LinkS2_t s{}; bool legs_valid = false; int64_t t_legs = 0; LinkS2Legs_t legs{}; };
+  S2View s2_last() const;
+  void send_s2cmd(uint8_t cmd);
+
   uint64_t sent() const { return sent_.load(); }
   uint64_t write_errors() const { return werr_.load(); }
   uint64_t stale_flushes() const { return flushes_.load(); }
@@ -83,6 +88,8 @@ class UartLink {
   std::array<std::array<PosSample, 64>, 2> pos_{};
   size_t pos_n_[2] = {0, 0}, pos_head_[2] = {0, 0};
   PosView pos_last_;
+  S2View s2_;
+  std::atomic<uint8_t> s2_seq_{0};
 };
 
 }  // namespace rcws

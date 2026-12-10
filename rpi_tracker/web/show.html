@@ -3,99 +3,140 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>5축 시선 안정화 — 표적 추적 시연</title>
+<title>5축 시선 안정화 — 시연</title>
 <style>
   :root {
-    --bg: #0b0d10; --panel: #14181d; --line: #242a31; --text: #e8ecef; --dim: #8a949e;
-    --good: #4fd67a; --warn: #ffb547; --bad: #ff5a5a; --accent: #5ab0ff;
+    --bg: #0a0c0f; --panel: #12161b; --panel2: #171c22; --line: #232a32; --text: #e9edf0; --dim: #8b95a0;
+    --good: #4fd67a; --warn: #ffb547; --bad: #ff5a5a; --accent: #5ab0ff; --accent2: #b58cff;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font-family: "Pretendard", "Noto Sans KR", "Segoe UI", system-ui, sans-serif; }
-  body { display: grid; grid-template-columns: 1fr 340px; grid-template-rows: auto 1fr; height: 100vh; }
-  header { grid-column: 1 / 3; display: flex; align-items: center; gap: 16px; padding: 12px 20px;
+  body { display: grid; grid-template-columns: 1fr 400px; grid-template-rows: auto 1fr; height: 100vh; }
+
+  header { grid-column: 1 / 3; display: flex; align-items: center; gap: 18px; padding: 12px 22px;
     border-bottom: 1px solid var(--line); }
-  header h1 { font-size: 20px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
-  header .sub { color: var(--dim); font-size: 14px; }
+  header h1 { font-size: 21px; font-weight: 800; margin: 0; letter-spacing: -0.01em; }
+  header .chips { display: flex; gap: 8px; }
+  .chip { font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
+  .chip b { color: var(--text); font-weight: 700; }
   header .conn { margin-left: auto; font-size: 13px; color: var(--dim); display: flex; align-items: center; gap: 6px; }
   .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); display: inline-block; }
   .dot.on { background: var(--good); }
 
   main { position: relative; display: flex; align-items: center; justify-content: center; padding: 14px; min-height: 0; }
-  #cam { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; border-radius: 10px; background: #000; }
-  #badge { position: absolute; top: 26px; left: 28px; padding: 8px 14px; border-radius: 8px; font-size: 18px; font-weight: 700;
-    background: rgba(0,0,0,.6); backdrop-filter: blur(4px); }
-  #badge.track { color: var(--good); } #badge.search { color: var(--dim); } #badge.coast { color: var(--warn); }
+  #cam { width: 100%; height: 100%; object-fit: contain; border-radius: 12px; background: #000; }
+  .badge { position: absolute; padding: 8px 14px; border-radius: 8px; font-size: 18px; font-weight: 700;
+    background: rgba(0,0,0,.62); backdrop-filter: blur(4px); }
+  #badge { top: 26px; left: 28px; }
+  #badge2 { top: 26px; right: 28px; font-size: 15px; }
+  .track { color: var(--good); } .search { color: var(--dim); } .coast { color: var(--warn); } .fault { color: var(--bad); }
   #nocam { position: absolute; color: var(--dim); font-size: 16px; display: none; }
 
-  aside { border-left: 1px solid var(--line); padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
-  .card h2 { font-size: 13px; color: var(--dim); font-weight: 600; margin: 0 0 10px; letter-spacing: .02em; }
-  .big { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .unit { font-size: 14px; color: var(--dim); font-weight: 500; margin-left: 3px; }
-  .row { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 0; font-size: 15px; }
+  aside { border-left: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; }
+  .sec { font-size: 12px; font-weight: 800; letter-spacing: .08em; color: var(--dim); margin: 4px 2px -4px; display: flex; align-items: center; gap: 8px; }
+  .sec::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .sec i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; }
+  .card h2 { font-size: 13px; color: var(--dim); font-weight: 600; margin: 0 0 10px; }
+  .big { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .unit { font-size: 13px; color: var(--dim); font-weight: 500; margin-left: 3px; }
+  .note { font-size: 12px; color: var(--dim); margin-top: 6px; line-height: 1.45; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; padding: 3px 0; font-size: 14px; }
   .row .v { font-variant-numeric: tabular-nums; font-weight: 600; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .axis { display: grid; grid-template-columns: 40px 1fr 70px; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .axis { display: grid; grid-template-columns: 38px 1fr 64px; align-items: center; gap: 8px; margin: 6px 0; font-size: 14px; }
   .bar { position: relative; height: 8px; background: #1e242b; border-radius: 4px; }
   .bar .mid { position: absolute; left: 50%; top: -3px; width: 1px; height: 14px; background: #3a434d; }
   .bar .knob { position: absolute; top: -3px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent);
     transform: translateX(-50%); left: 50%; transition: left .08s linear; }
   .axis .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
-  canvas { width: 100%; height: 90px; display: block; }
+  canvas { width: 100%; display: block; }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--dim); margin-top: 6px; }
   .legend i { display: inline-block; width: 10px; height: 3px; vertical-align: middle; margin-right: 4px; }
   .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  button { font: inherit; font-size: 15px; padding: 10px; border-radius: 8px; border: 1px solid var(--line);
+  button { font: inherit; font-size: 15px; padding: 8px; border-radius: 8px; border: 1px solid var(--line);
     background: #1b2027; color: var(--text); cursor: pointer; }
   button.on { background: var(--accent); color: #04121f; border-color: var(--accent); font-weight: 700; }
+  button.on2 { background: var(--accent2); color: #150a24; border-color: var(--accent2); font-weight: 700; }
   button:active { transform: translateY(1px); }
-  .note { font-size: 12px; color: var(--dim); margin-top: 8px; line-height: 1.45; }
+  button[disabled] { opacity: .4; cursor: default; }
   #stop { background: #3a1316; border-color: #6b1f25; color: #ffd6d8; font-weight: 700; }
   #stop.active { background: var(--bad); color: #fff; }
-  .gs { font-weight: 700; } .gs.good { color: var(--good); } .gs.warn { color: var(--warn); } .gs.bad { color: var(--bad); }
-  @media (max-width: 900px) { body { grid-template-columns: 1fr; grid-template-rows: auto 60vh auto; } aside { border-left: 0; border-top: 1px solid var(--line); } }
+  .gs { font-weight: 700; } .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .lvl { display: grid; grid-template-columns: 128px 1fr; gap: 14px; align-items: center; }
+  .leg { background: var(--panel2); border-radius: 8px; padding: 8px; text-align: center; }
+  .leg .k { font-size: 11px; color: var(--dim); }
+  .leg .t { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #s2state { font-size: 17px; font-weight: 800; }
+  @media (max-width: 1000px) { body { grid-template-columns: 1fr; grid-template-rows: auto 55vh auto; } aside { border-left: 0; border-top: 1px solid var(--line); } }
 </style>
 </head>
 <body>
 <header>
-  <h1>실시간 표적 추적</h1>
-  <span class="sub">카메라 → AI 검출(Hailo-8) → 예측 → 2축 서보 제어 (500 Hz)</span>
+  <h1>5축 시선 안정화</h1>
+  <div class="chips">
+    <span class="chip">상단 2축 <b>표적 추적</b></span>
+    <span class="chip">하단 3축 <b>수평 유지</b></span>
+  </div>
   <span class="conn"><span class="dot" id="dot"></span><span id="conn">연결 중</span></span>
 </header>
 
 <main>
-  <img id="cam" alt="camera">
-  <div id="badge" class="search">표적 탐색 중</div>
+  <img id="cam" alt="">
+  <div id="badge" class="badge search">표적 탐색 중</div>
+  <div id="badge2" class="badge search">하단부 –</div>
   <div id="nocam">카메라 영상 연결 중…</div>
 </main>
 
 <aside>
+  <div class="sec"><i style="background:var(--accent)"></i>상단 2축 · 표적 추적</div>
+
   <div class="card">
-    <h2>추적 대상</h2>
     <div class="seg" id="cls">
       <button data-c="phone">스마트폰</button>
       <button data-c="person">사람</button>
     </div>
-    <div class="note" id="clsnote"></div>
+    <div class="note" id="clsnote">카메라 → AI 검출(Hailo-8) → 예측 → Pan/Tilt 서보 (500 Hz)</div>
   </div>
 
   <div class="card">
-    <h2>영상 처리</h2>
-    <div class="grid2">
-      <div><div class="big" id="fps">–<span class="unit">fps</span></div><div class="note">카메라 처리 속도</div></div>
-      <div><div class="big" id="lat">–<span class="unit">ms</span></div><div class="note">촬영 → 명령 지연</div></div>
+    <div class="grid3">
+      <div><div class="big" id="fps">–</div><div class="note">fps</div></div>
+      <div><div class="big" id="lat">–</div><div class="note">지연 ms</div></div>
+      <div><div class="big" id="det">–</div><div class="note">AI 검출 ms</div></div>
     </div>
-    <div class="row"><span>AI 검출 시간</span><span class="v" id="det">–</span></div>
-  </div>
-
-  <div class="card">
-    <h2>모터 (Pan 좌우 · Tilt 상하)</h2>
     <div class="axis"><span>Pan</span><div class="bar"><div class="mid"></div><div class="knob" id="kp"></div></div><span class="v" id="pan">–</span></div>
     <div class="axis"><span>Tilt</span><div class="bar"><div class="mid"></div><div class="knob" id="kt"></div></div><span class="v" id="tilt">–</span></div>
-    <canvas id="hist" width="600" height="180"></canvas>
-    <div class="legend"><span><i style="background:#5ab0ff"></i>Pan</span><span><i style="background:#ffb547"></i>Tilt</span><span>최근 10초</span></div>
-    <div class="row"><span>구동 상태</span><span class="gs" id="guard">–</span></div>
+    <canvas id="hist" width="700" height="150" style="height:58px"></canvas>
+    <div class="legend"><span><i style="background:#5ab0ff"></i>Pan</span><span><i style="background:#ffb547"></i>Tilt</span><span>최근 10초</span><span style="margin-left:auto" class="gs" id="guard">–</span></div>
+  </div>
+
+  <div class="sec"><i style="background:var(--accent2)"></i>하단 3축 · 수평 유지</div>
+
+  <div class="card">
+    <div class="lvl">
+      <canvas id="bubble" width="300" height="300" style="height:128px"></canvas>
+      <div>
+        <div id="s2state" class="search">–</div>
+        <div class="note" id="s2note">하단부 정보를 기다리는 중</div>
+        <div class="row"><span>받침 기울기</span><span class="v" id="base">–</span></div>
+        <div class="row"><span>플랫폼 수평 오차</span><span class="v" id="err">–</span></div>
+      </div>
+    </div>
+    <div class="legend"><span><i style="background:#b58cff"></i>받침 기울기 보정</span><span><i style="background:#4fd67a"></i>플랫폼 오차 ×4 (가운데 = 수평)</span></div>
+    <div class="grid3" style="margin-top:10px">
+      <div class="leg"><div class="k">다리 ID3</div><div class="t" id="t3">–</div></div>
+      <div class="leg"><div class="k">다리 ID4</div><div class="t" id="t4">–</div></div>
+      <div class="leg"><div class="k">다리 ID5</div><div class="t" id="t5">–</div></div>
+    </div>
+    <div class="row" style="margin-top:6px"><span>서보 전원</span><span class="v" id="volt">–</span></div>
+    <div class="row"><span>IMU 끊김 자동 복구</span><span class="v" id="drops">–</span></div>
+    <div class="seg" style="margin-top:8px">
+      <button id="lvl">수평 유지 켜기</button>
+      <button id="restart">재시작</button>
+    </div>
   </div>
 
   <div class="card">
@@ -104,22 +145,21 @@
       <button id="stop">비상 정지</button>
     </div>
     <button id="auto" style="width:100%;margin-top:8px;display:none">자동 추적 시작</button>
-    <div class="note">다음 표적: 지금 표적을 제외하고 화면 중앙에 가장 가까운 대상을 추적합니다.</div>
+    <div class="note">다음 표적: 지금 표적을 빼고 화면 중앙에 가장 가까운 대상을 추적합니다. 비상 정지는 상단·하단 서보를 모두 멈춥니다.</div>
   </div>
 </aside>
 
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const RANGE = 90;                 // gauge: +-90 deg
-const HIST_S = 10;
-let ws = null, lastMsg = 0, st = {}, hist = [];
+const RANGE = 90, HIST_S = 10, BUBBLE_DEG = 20;
+let ws = null, lastMsg = 0, st = {}, hist = [], s2 = null;
 
-/* ---------- camera (MJPEG, reconnect on error) ---------- */
+/* ---------- camera ---------- */
 function camStart() {
   const img = $("cam");
-  img.onerror = () => { $("nocam").style.display = "block"; setTimeout(camStart, 1500); };
-  img.onload = () => { $("nocam").style.display = "none"; };
+  img.onerror = () => { $("nocam").style.display = "block"; img.style.visibility = "hidden"; setTimeout(camStart, 1500); };
+  img.onload = () => { $("nocam").style.display = "none"; img.style.visibility = "visible"; };
   img.src = "/show.mjpg?t=" + Date.now();
 }
 
@@ -135,19 +175,12 @@ function connect() {
     if (m.type === "status") onStatus(m);
   };
 }
-setInterval(() => {                 // half-open hotspot socket: no data for 3 s -> reconnect
-  if (ws && ws.readyState === 1 && performance.now() - lastMsg > 3000) { try { ws.close(); } catch {} }
-}, 1000);
+setInterval(() => { if (ws && ws.readyState === 1 && performance.now() - lastMsg > 3000) { try { ws.close(); } catch {} } }, 1000);
 function setConn(on) { $("dot").className = "dot" + (on ? " on" : ""); $("conn").textContent = on ? "연결됨" : "재연결 중"; }
 
-/* ---------- status ---------- */
-const STATE = {
-  TRACK:   ["track",  "추적 중"],
-  ACQUIRE: ["coast",  "표적 확인 중"],
-  COAST:   ["coast",  "표적 잠시 가려짐"],
-  REACQ:   ["coast",  "표적 다시 찾는 중"],
-  SEARCH:  ["search", "표적 탐색 중"],
-};
+/* ---------- Stage 1 ---------- */
+const STATE = { TRACK: ["track", "추적 중"], ACQUIRE: ["coast", "표적 확인 중"], COAST: ["coast", "표적 잠시 가려짐"],
+                REACQ: ["coast", "표적 다시 찾는 중"], SEARCH: ["search", "표적 탐색 중"] };
 const GUARD = { RUN: ["good", "정상 구동"], HOLD: ["warn", "대기"], RAMP: ["warn", "천천히 복귀 중"],
                 TORQUE_OFF: ["bad", "토크 꺼짐"], ESTOP: ["bad", "비상 정지"] };
 const CLASS = { phone: "스마트폰", person: "사람" };
@@ -155,81 +188,132 @@ const CLASS = { phone: "스마트폰", person: "사람" };
 function onStatus(s) {
   st = s;
   const [c, t] = STATE[s.state] || ["search", s.state || "–"];
-  const name = CLASS[s.cls] || s.cls || "";
-  $("badge").className = c;
-  $("badge").textContent = s.state === "TRACK" ? `${name} ${t}` : t;
-
-  $("fps").innerHTML = `${(s.fps ?? 0).toFixed(0)}<span class="unit">fps</span>`;
+  $("badge").className = "badge " + c;
+  $("badge").textContent = s.state === "TRACK" ? `${CLASS[s.cls] || s.cls} ${t}` : t;
+  $("fps").textContent = (s.fps ?? 0).toFixed(0);
   const pipe = s.ctl && s.ctl.pipe_ms;
-  $("lat").innerHTML = `${pipe ? pipe.toFixed(0) : "–"}<span class="unit">ms</span>`;
-  $("det").textContent = s.det_ms ? `${s.det_ms.toFixed(1)} ms` : "–";
-
+  $("lat").textContent = pipe ? pipe.toFixed(0) : "–";
+  $("det").textContent = s.det_ms ? s.det_ms.toFixed(1) : "–";
   for (const b of document.querySelectorAll("#cls button")) b.classList.toggle("on", b.dataset.c === s.cls);
   $("clsnote").textContent = s.cls === "person"
     ? "사람은 여러 명이 겹치면 표적이 바뀔 수 있습니다. 한 사람씩 시연해 주세요."
-    : "";
-
+    : "카메라 → AI 검출(Hailo-8) → 예측 → Pan/Tilt 서보 (500 Hz)";
   const L = s.link || {};
   if (L.open && L.fresh) {
     setAxis("kp", "pan", L.pan_deg); setAxis("kt", "tilt", L.tilt_deg);
     hist.push([performance.now() / 1000, L.pan_deg, L.tilt_deg]);
-  } else {
-    $("pan").textContent = "–"; $("tilt").textContent = "–";
-  }
-  const g = (s.op && s.op.estop) ? "ESTOP" : (L.fresh ? L.guard : null);
+  } else { $("pan").textContent = "–"; $("tilt").textContent = "–"; }
+  const estop = !!(s.op && s.op.estop);
+  const g = estop ? "ESTOP" : (L.fresh ? L.guard : null);
   const [gc, gt] = g ? (GUARD[g] || ["warn", g]) : ["bad", "제어기 연결 없음"];
   $("guard").className = "gs " + gc; $("guard").textContent = gt;
-  $("stop").classList.toggle("active", !!(s.op && s.op.estop));
-  $("stop").textContent = (s.op && s.op.estop) ? "비상 정지 해제" : "비상 정지";
-  const manual = s.op && !s.op.estop && String(s.op.mode).toUpperCase() !== "AUTO";
+  $("stop").classList.toggle("active", estop);
+  $("stop").textContent = estop ? "비상 정지 해제" : "비상 정지";
+  const manual = s.op && !estop && String(s.op.mode).toUpperCase() !== "AUTO";
   $("auto").style.display = manual ? "block" : "none";
-  if (manual) { $("badge").className = "coast"; $("badge").textContent = "수동 모드 (자동 추적 꺼짐)"; }
+  if (manual) { $("badge").className = "badge coast"; $("badge").textContent = "수동 모드 (자동 추적 꺼짐)"; }
+  onS2(s.s2);
 }
 function setAxis(knob, label, deg) {
   $(label).textContent = `${deg >= 0 ? "+" : ""}${deg.toFixed(1)}°`;
-  const x = 50 + Math.max(-1, Math.min(1, deg / RANGE)) * 50;
-  $(knob).style.left = x + "%";
+  $(knob).style.left = (50 + Math.max(-1, Math.min(1, deg / RANGE)) * 50) + "%";
 }
 
-/* ---------- angle history ---------- */
+/* ---------- Stage 2 ---------- */
+const FAULT = { "imu stale": "IMU 신호 끊김", "low voltage": "서보 전원 부족", "over temperature": "다리 서보 과열",
+                "overload": "다리 서보 과부하", "servo error bits": "서보 오류", "status reads failing": "서보 응답 없음",
+                "crank out of range": "크랭크 위치 범위 밖", "legs not answering": "다리 서보 연결 없음", "ik": "자세 계산 실패" };
+function onS2(v) {
+  s2 = v || null;
+  const btn = $("lvl"), rs = $("restart");
+  if (!v) {
+    $("s2state").className = "search"; $("s2state").textContent = "하단부 정보 없음";
+    $("s2note").textContent = "STM32가 5축 통합 펌웨어(rcws5)가 아니거나 연결되지 않았습니다.";
+    $("badge2").className = "badge search"; $("badge2").textContent = "하단부 –";
+    btn.disabled = rs.disabled = true;
+    for (const k of ["base", "err", "t3", "t4", "t5", "volt", "drops"]) $(k).textContent = "–";
+    return;
+  }
+  btn.disabled = rs.disabled = false;
+  let cls = "search", txt = "중립 대기", note = "";
+  if (v.state === "RUN") {
+    cls = v.sat || v.base_over ? "coast" : "track";
+    txt = "수평 유지 중";
+    note = v.base_over ? "받침이 보정 범위(±20°)를 넘었습니다" : v.sat ? "보정 한계에 닿았습니다" : "받침을 기울여도 위판은 수평을 유지합니다";
+  } else if (v.state === "ESTOP") { cls = "fault"; txt = "비상 정지"; note = "보드 RESET 또는 조작 화면에서 해제"; }
+  else if (v.state === "OFF") {
+    if (v.fault !== "none") { cls = "fault"; txt = "정지: " + (FAULT[v.fault] || v.fault); note = "원인을 확인한 뒤 '재시작'을 누르세요"; }
+    else { txt = "꺼짐"; note = "'수평 유지 켜기'로 시작합니다"; }
+  } else if (v.imu_wait) { cls = "coast"; txt = "IMU 다시 연결 중"; note = "신호가 돌아오면 자동으로 수평 유지를 다시 시작합니다"; }
+  else if (v.state === "NEUTRAL") { txt = v.level ? "곧 수평 유지 시작" : "중립 대기"; note = v.level ? "" : "'수평 유지 켜기'로 시작합니다"; }
+  else if (v.state === "RAMP_IN" || v.state === "RECOVER") { cls = "coast"; txt = "중립 자세로 이동 중"; }
+  else if (v.state === "RAMP_OUT") { cls = "coast"; txt = "멈추는 중"; }
+  $("s2state").className = cls; $("s2state").textContent = txt; $("s2note").textContent = note;
+  $("badge2").className = "badge " + cls; $("badge2").textContent = "하단부 · " + txt;
+  const run = v.state === "RUN";
+  $("base").textContent = run ? `${Math.hypot(v.u_r, v.u_p).toFixed(1)}°` : "–";
+  const e = Math.hypot(v.tilt_r, v.tilt_p);
+  $("err").textContent = run ? `${e.toFixed(2)}°` : "–";
+  $("err").className = "v " + (!run ? "" : e < 1 ? "good" : e < 3 ? "warn" : "bad");
+  if (v.legs) {
+    ["t3", "t4", "t5"].forEach((id, i) => { const c = v.temp[i]; $(id).textContent = `${c}°C`; $(id).className = "t " + (c >= 60 ? "bad" : c >= 50 ? "warn" : ""); });
+    $("volt").textContent = `${v.volt.toFixed(1)} V`;
+  }
+  $("drops").textContent = `${v.imu_drops}회`;
+  btn.textContent = v.level ? "수평 유지 끄기" : "수평 유지 켜기";
+  btn.classList.toggle("on2", !!v.level);
+  rs.style.display = (v.state === "OFF" && v.fault !== "none") ? "" : "none";
+  btn.style.gridColumn = rs.style.display === "none" ? "1 / 3" : "";
+}
+
+/* ---------- drawing ---------- */
 function draw() {
-  const cv = $("hist"), g = cv.getContext("2d"), W = cv.width, H = cv.height;
-  const now = performance.now() / 1000;
+  const cv = $("hist"), g = cv.getContext("2d"), W = cv.width, H = cv.height, now = performance.now() / 1000;
   hist = hist.filter((p) => now - p[0] <= HIST_S);
   g.clearRect(0, 0, W, H);
-  g.strokeStyle = "#242a31"; g.lineWidth = 1;
-  g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
-  let m = 20; for (const p of hist) m = Math.max(m, Math.abs(p[1]), Math.abs(p[2]));
-  m = Math.ceil(m / 10) * 10;
+  g.strokeStyle = "#232a32"; g.lineWidth = 1; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+  let m = 20; for (const p of hist) m = Math.max(m, Math.abs(p[1]), Math.abs(p[2])); m = Math.ceil(m / 10) * 10;
   for (const [k, col] of [[1, "#5ab0ff"], [2, "#ffb547"]]) {
     g.strokeStyle = col; g.lineWidth = 3; g.beginPath();
-    hist.forEach((p, i) => {
-      const x = W - (now - p[0]) / HIST_S * W, y = H / 2 - p[k] / m * (H / 2 - 6);
-      i ? g.lineTo(x, y) : g.moveTo(x, y);
-    });
+    hist.forEach((p, i) => { const x = W - (now - p[0]) / HIST_S * W, y = H / 2 - p[k] / m * (H / 2 - 6); i ? g.lineTo(x, y) : g.moveTo(x, y); });
     g.stroke();
   }
-  g.fillStyle = "#8a949e"; g.font = "20px sans-serif"; g.fillText(`±${m}°`, 6, 22);
+  g.fillStyle = "#8b95a0"; g.font = "20px sans-serif"; g.fillText(`±${m}°`, 6, 22);
+
+  // bubble level: purple = base tilt compensation (u), green = platform tilt (levelling error)
+  const b = $("bubble"), q = b.getContext("2d"), S = b.width, R = S / 2 - 10, c = S / 2;
+  q.clearRect(0, 0, S, S);
+  q.strokeStyle = "#232a32"; q.lineWidth = 2;
+  for (const f of [1, 0.5, 0.15]) { q.beginPath(); q.arc(c, c, R * f, 0, 2 * Math.PI); q.stroke(); }
+  q.beginPath(); q.moveTo(c - R, c); q.lineTo(c + R, c); q.moveTo(c, c - R); q.lineTo(c, c + R); q.stroke();
+  q.fillStyle = "#8b95a0"; q.font = "18px sans-serif"; q.fillText(`±${BUBBLE_DEG}°`, 8, 22);
+  if (s2 && s2.state === "RUN") {
+    const at = (r, p) => [c + Math.max(-1, Math.min(1, p / BUBBLE_DEG)) * R, c - Math.max(-1, Math.min(1, r / BUBBLE_DEG)) * R];
+    const [ux, uy] = at(s2.u_r, s2.u_p);
+    q.strokeStyle = "#b58cff"; q.lineWidth = 4; q.beginPath(); q.moveTo(c, c); q.lineTo(ux, uy); q.stroke();
+    q.fillStyle = "#b58cff"; q.beginPath(); q.arc(ux, uy, 9, 0, 2 * Math.PI); q.fill();
+    const [tx, ty] = at(s2.tilt_r * 4, s2.tilt_p * 4);   // error magnified x4 so small deviations are visible
+    q.fillStyle = "#4fd67a"; q.beginPath(); q.arc(tx, ty, 13, 0, 2 * Math.PI); q.fill();
+  }
   requestAnimationFrame(draw);
 }
 
 /* ---------- buttons ---------- */
 for (const b of document.querySelectorAll("#cls button"))
   b.onclick = () => { if (b.dataset.c !== st.cls) send({ cmd: "class", name: b.dataset.c }); };
-// "next": the current target is excluded; exclusions are cleared 15 s later so a visitor's phone
-// can be tracked again (otherwise the list only grows over a 4-hour demo)
 let clearTimer = 0;
 $("next").onclick = () => {
   if (!(st.lock >= 0)) return;
   send({ cmd: "stop_track", id: st.lock });
   clearTimeout(clearTimer); clearTimer = setTimeout(() => send({ cmd: "clear_stops" }), 15000);
 };
-// E-stop clear leaves the operator in MANUAL with the servos ramping back: resume tracking after 2 s
 $("stop").onclick = () => {
   if (st.op && st.op.estop) { send({ cmd: "estop_clear" }); setTimeout(() => send({ cmd: "mode", value: "auto" }), 2000); }
   else send({ cmd: "estop" });
 };
 $("auto").onclick = () => send({ cmd: "mode", value: "auto" });
+$("lvl").onclick = () => send({ cmd: "s2", action: s2 && s2.level ? "off" : "on" });
+$("restart").onclick = () => send({ cmd: "s2", action: "restart" });
 
 camStart(); connect(); requestAnimationFrame(draw);
 </script>
