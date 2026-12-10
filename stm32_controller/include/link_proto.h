@@ -71,7 +71,9 @@
  *     resumes since boot), 6 tilt_r, 8 tilt_p, 10 u_r, 12 u_p  [i16, 0.01 deg]   14 crc
  *     tilt = platform tilt (levelling error), u = platform command relative to the base (~ -base tilt)
  *   Uplink S2LEGS (0x85), 2 Hz: 3..5 temp C (ID3..5), 6 min volt [0.1 V], 7 max |load| [%],
- *     8 imu_age [ms, 255 = >= 255], 9 imu_recoveries u8, 10..13 reserved   14 crc
+ *     8 imu_age [ms, 255 = >= 255], 9 imu_recoveries u8, 10 auto_restarts u8,
+ *     11 last_fault (bits 0..3) | auto on (bit 4) | auto gave up (bit 5) | IMU init ok (bit 6),
+ *     12 bus read failures u8 (wraps), 13 ISR max [10 us]   14 crc
  *   Downlink S2CMD (0x23): 3 seq, 4 cmd (1 level on, 2 level off, 3 restart)   14 crc
  *
  * Units: 1 servo count = 2*pi/4096 rad = 0.08789 deg. err_* covers +-2048 counts (+-180 deg) at
@@ -100,6 +102,9 @@ extern "C" {
 #define LINK_S2CMD_LEVEL_ON   1u
 #define LINK_S2CMD_LEVEL_OFF  2u
 #define LINK_S2CMD_RESTART    3u      /* clear a fault, torque on, levelling on */
+#define LINK_S2CMD_IMU_INIT   4u      /* re-initialise the IMU (blocks the STM32 main loop ~1.5 s) */
+#define LINK_S2CMD_AUTO_ON    5u      /* automatic recovery from transient faults (default on) */
+#define LINK_S2CMD_AUTO_OFF   6u
 #define LINK_GAIN_SCALE       100000.0   /* gains are sent as u16 in 1e-5 */
 #define LINK_BAUD_DEFAULT     115200u
 
@@ -185,6 +190,10 @@ typedef struct {
     uint8_t  load_max_pct;
     uint8_t  imu_age_ms;
     uint8_t  imu_recoveries;
+    uint8_t  auto_restarts;
+    uint8_t  diag;           /* last_fault | auto on << 4 | gave up << 5 | IMU init ok << 6 */
+    uint8_t  read_fail;
+    uint8_t  isr_max_10us;
 } LinkS2Legs_t;
 
 typedef struct {

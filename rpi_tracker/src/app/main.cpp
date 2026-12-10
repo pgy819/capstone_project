@@ -491,10 +491,13 @@ int main(int argc, char** argv) {
       }
       else if (k == "s2") {   // Stage 2 levelling (rcws5 firmware)
         const std::string a = web::json_str(cmd, "action").value_or("");
-        const uint8_t c = a == "on" ? LINK_S2CMD_LEVEL_ON : a == "off" ? LINK_S2CMD_LEVEL_OFF : a == "restart" ? LINK_S2CMD_RESTART : 0;
+        const uint8_t c = a == "on" ? LINK_S2CMD_LEVEL_ON : a == "off" ? LINK_S2CMD_LEVEL_OFF : a == "restart" ? LINK_S2CMD_RESTART
+                        : a == "imu_init" ? LINK_S2CMD_IMU_INIT : a == "auto_on" ? LINK_S2CMD_AUTO_ON : a == "auto_off" ? LINK_S2CMD_AUTO_OFF : 0;
         if (c && link.is_open()) {
           link.send_s2cmd(c);
-          say = a == "on" ? "Levelling on" : a == "off" ? "Levelling off (neutral)" : "Levelling restart";
+          say = a == "on" ? "Levelling on" : a == "off" ? "Levelling off (neutral)" : a == "restart" ? "Levelling restart"
+              : a == "imu_init" ? "IMU re-init (levelling pauses ~3 s, then resumes)"
+              : a == "auto_on" ? "Stage 2 auto-recovery on" : "Stage 2 auto-recovery off";
         } else {
           say = "Levelling command not sent (no STM32 link)";
         }
@@ -946,7 +949,7 @@ int main(int argc, char** argv) {
           preview.publish_frame(copy_web_frame(fr.view), ov);
           std::string j;
           j.reserve(2048);
-          char b[640];
+          char b[900];
           const int64_t tw = now_ns();
           std::snprintf(b, sizeof b,
                         "{\"type\":\"status\",\"t\":%.3f,\"frame\":%u,\"fps\":%.1f,\"proc_ms\":%.2f,\"det_ms\":%.1f,"
@@ -1019,13 +1022,17 @@ int main(int argc, char** argv) {
               std::snprintf(b, sizeof b,
                             "\"s2\":{\"state\":\"%s\",\"fault\":\"%s\",\"level\":%s,\"imu_fresh\":%s,\"imu_wait\":%s,\"sat\":%s,"
                             "\"base_over\":%s,\"imu_drops\":%u,\"tilt_r\":%.2f,\"tilt_p\":%.2f,\"u_r\":%.2f,\"u_p\":%.2f,"
-                            "\"legs\":%s,\"temp\":[%u,%u,%u],\"volt\":%.1f,\"load\":%u,\"imu_age\":%u,\"imu_rec\":%u},",
+                            "\"legs\":%s,\"temp\":[%u,%u,%u],\"volt\":%.1f,\"load\":%u,\"imu_age\":%u,\"imu_rec\":%u,"
+                            "\"auto_n\":%u,\"last_fault\":\"%s\",\"auto\":%s,\"gaveup\":%s,\"imu_ok\":%s,\"rd_fail\":%u,\"isr_us\":%u},",
                             v.s.state < 7 ? kS2State[v.s.state] : "?", v.s.fault < 10 ? kS2Fault[v.s.fault] : "?",
                             (v.s.flags & 1) ? "true" : "false", (v.s.flags & 2) ? "true" : "false", (v.s.flags & 32) ? "true" : "false",
                             (v.s.flags & 8) ? "true" : "false", (v.s.flags & 16) ? "true" : "false", unsigned(v.s.imu_drops),
                             v.s.tilt_r * 0.01, v.s.tilt_p * 0.01, v.s.u_r * 0.01, v.s.u_p * 0.01, legs ? "true" : "false",
                             unsigned(v.legs.temp[0]), unsigned(v.legs.temp[1]), unsigned(v.legs.temp[2]), v.legs.volt_min_dv * 0.1,
-                            unsigned(v.legs.load_max_pct), unsigned(v.legs.imu_age_ms), unsigned(v.legs.imu_recoveries));
+                            unsigned(v.legs.load_max_pct), unsigned(v.legs.imu_age_ms), unsigned(v.legs.imu_recoveries),
+                            unsigned(v.legs.auto_restarts), kS2Fault[(v.legs.diag & 0x0F) < 10 ? (v.legs.diag & 0x0F) : 0],
+                            (v.legs.diag & 0x10) ? "true" : "false", (v.legs.diag & 0x20) ? "true" : "false",
+                            (v.legs.diag & 0x40) ? "true" : "false", unsigned(v.legs.read_fail), unsigned(v.legs.isr_max_10us) * 10u);
               j += b;
             } else {
               j += "\"s2\":null,";

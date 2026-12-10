@@ -134,6 +134,21 @@ static volatile uint8_t g_imu_drops;         /* IMU gaps ridden out since boot (
 static uint32_t g_drop_tick[S2_IMU_DROP_MAX + 1u];
 static uint8_t  g_drop_i;
 static uint32_t g_imu_fresh_ticks;           /* consecutive ticks with a sample younger than S2_IMU_HOLD_MS */
+/* 12-10 automatic recovery (exhibition): from OFF after a transient fault, once its cause is gone.
+   Not for overload / servo error bits / crank out of range / legs missing: a person must look. */
+#define S2_AUTO_COOL_TICKS      2500u     /* 5 s in OFF before a retry */
+#define S2_AUTO_COOL_TEMP_TICKS 30000u    /* 60 s after an over-temperature */
+#define S2_AUTO_IMU_OK_TICKS    500u      /* IMU fresh for 1 s */
+#define S2_AUTO_MAX             3u        /* retries per window; more -> stay OFF ('gave up') */
+#define S2_AUTO_WIN_TICKS       300000u   /* 10 min */
+static volatile uint8_t g_auto_en = 1u;
+static volatile uint8_t g_auto_gaveup;
+static volatile uint8_t g_auto_restarts;     /* since boot (wraps) */
+static volatile uint8_t g_last_fault;        /* most recent fault code, kept after a restart */
+static uint32_t g_auto_tick[S2_AUTO_MAX + 1u];
+static uint32_t g_auto_i;
+static volatile uint8_t g_req_imu_init;      /* web: re-initialise the IMU (done in Stage2_Poll) */
+static uint8_t  g_imu_init_resume;           /* levelling was on when it was asked: turn it back on */
 
 /* step test ('s2 step'): reference tilt injected into the leveller, response recorded at 250 Hz.
    TIM2 writes the buffer while st_state == 1; the thread reads it only when st_state is 2 or 3. */
@@ -376,6 +391,7 @@ static void fault(uint8_t code)
 {
     if (g_fault == F_NONE) {
         g_fault = code;
+        g_last_fault = code;
     }
     if (g_state == S2S_RUN || g_state == S2S_NEUTRAL || g_state == S2S_RAMP_IN) {
         set_state(S2S_RAMP_OUT);
@@ -626,6 +642,43 @@ static void step_tick(void)
     g_sp[st_axis] = (j >= st_pre && j < (uint32_t)st_pre + st_hold) ? st_amp : 0.0f;
 }
 
+/* TIM2, state OFF: retry a transient fault once its cause is gone */
+static void auto_restart_check(void)
+{
+    const uint8_t f = g_fault;
+    if (!g_auto_en || g_auto_gaveup || !g_level_on || f == F_NONE) {
+        return;
+    }
+    if (!(f == F_IMU || f == F_READS || f == F_TEMP || f == F_VOLT || f == F_IK)) {
+        return;
+    }
+    if (g_ticks_in_state < ((f == F_TEMP) ? S2_AUTO_COOL_TEMP_TICKS : S2_AUTO_COOL_TICKS)) {
+        return;
+    }
+    if (!g_imu_ok || g_imu_fresh_ticks < S2_AUTO_IMU_OK_TICKS) {
+        return;                                        /* IMU must be back first */
+    }
+    for (int i = 0; i < 3; i++) {
+        const LegStatus_t *L = &g_leg[i];
+        if (!L->fresh || L->status || L->err || (uint32_t)L->temp + 10u >= S2_TEMP_MAX_C ||
+            L->volt_dv < (uint8_t)(g_vmin_dv + 2u)) {
+            return;                                    /* legs answering, cool, powered */
+        }
+    }
+    uint32_t n = 0u;
+    for (uint32_t k = 0u; k <= S2_AUTO_MAX && k < g_auto_i; k++) {
+        if (g_tick - g_auto_tick[k] < S2_AUTO_WIN_TICKS) { n++; }
+    }
+    if (n >= S2_AUTO_MAX) {
+        g_auto_gaveup = 1u;                            /* keeps failing: leave it to a person */
+        return;
+    }
+    g_auto_tick[g_auto_i % (S2_AUTO_MAX + 1u)] = g_tick;
+    g_auto_i++;
+    g_auto_restarts++;
+    req_start = 1u;
+}
+
 void Stage2_Tick(uint8_t estop)
 {
     static const float neutral[3] = { S2_NEUTRAL, S2_NEUTRAL, S2_NEUTRAL };
@@ -696,6 +749,7 @@ void Stage2_Tick(uint8_t estop)
         if (g_fault != F_START_RANGE && (g_ticks_in_state % S2_TORQUE_REPEAT) == 1u && g_ticks_in_state < 200u) {
             for (int i = 0; i < 3; i++) { Bus_Torque(k_ids[i], 0u); }
         }
+        if (!req_start) { auto_restart_check(); }
         if (req_start) {
             req_start = 0u;
             g_fault = F_NONE;
@@ -818,7 +872,33 @@ void Stage2_Command(uint8_t cmd)
         g_level_on = 0u;
     } else if (cmd == LINK_S2CMD_RESTART) {
         g_level_on = 1u;
+        g_auto_gaveup = 0u;
         if (g_state == S2S_OFF) { req_start = 1u; }
+    } else if (cmd == LINK_S2CMD_IMU_INIT) {
+        g_req_imu_init = 1u;
+    } else if (cmd == LINK_S2CMD_AUTO_ON) {
+        g_auto_en = 1u;
+        g_auto_gaveup = 0u;
+    } else if (cmd == LINK_S2CMD_AUTO_OFF) {
+        g_auto_en = 0u;
+    }
+}
+
+/* thread context: web 'IMU re-init'. Levelling goes off first (RUN -> NEUTRAL: legs hold neutral,
+   the platform never moves on a dead IMU); the 3 s retry in Stage2_Poll then runs Bno_Init (it only
+   runs outside RUN), and levelling is turned back on once the IMU answers. */
+static void imu_init_poll(void)
+{
+    if (g_req_imu_init) {
+        g_req_imu_init = 0u;
+        g_imu_init_resume = g_level_on;
+        g_level_on = 0u;
+        g_imu_ok = 0u;                                 /* forces a re-init */
+        vput("[s2] web: imu re-init requested\r\n");
+    }
+    if (g_imu_init_resume && g_imu_ok && g_state != S2S_RUN) {
+        g_imu_init_resume = 0u;
+        Stage2_Command(LINK_S2CMD_LEVEL_ON);
     }
 }
 
@@ -856,6 +936,12 @@ void Stage2_Telemetry(LinkS2_t *s, LinkS2Legs_t *l)
     l->load_max_pct = lmax;
     l->imu_age_ms = (uint8_t)(age > 255u ? 255u : age);
     l->imu_recoveries = (uint8_t)Bno_Stats()->recoveries;
+    l->auto_restarts = g_auto_restarts;
+    l->diag = (uint8_t)((g_last_fault & 0x0Fu) | (g_auto_en ? 0x10u : 0u) | (g_auto_gaveup ? 0x20u : 0u) |
+                        (g_imu_ok ? 0x40u : 0u));
+    l->read_fail = (uint8_t)Bus_Stats()->read_fail;
+    const uint32_t us = g_isr_max / (SystemCoreClock / 1000000u);
+    l->isr_max_10us = (uint8_t)((us / 10u) > 255u ? 255u : (us / 10u));
 }
 
 /* ---------------------------------------------------------------------------------------------- */
@@ -1684,6 +1770,8 @@ void Stage2_Poll(void)
     if (huart2.RxState == HAL_UART_STATE_READY) {
         (void)HAL_UART_Receive_IT(&huart2, &s_rx_byte, 1u);   /* re-arm after an error */
     }
+
+    imu_init_poll();
 
     /* IMU missing (failed at boot, e.g. a loose contact or a slow power-up): retry every 3 s */
     {

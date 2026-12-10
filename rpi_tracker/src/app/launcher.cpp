@@ -6,6 +6,9 @@
 // link to the operator page (rcws_vision --preview 8080). Stop = SIGINT to the program's process group
 // (rcws_vision saves its log and clip as with Ctrl-C), SIGTERM after 8 s, SIGKILL after 12 s.
 // Runs as a systemd user service (tools/pi/rcws-launcher.service). Uses no CPU while idle.
+// 12-10 exhibition: if the program dies without a Stop (crash, camera / NPU error) it is started again
+// after 3 s, at most 5 times in 10 min (the log is appended, so the crash stays readable). POST
+// /restart = stop + start (the show page's admin panel uses it).
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -74,8 +77,8 @@ bool send_all(int fd, const std::string& s) {
   return true;
 }
 void reply(int fd, const char* status, const char* type, const std::string& body) {
-  char h[200];
-  std::snprintf(h, sizeof h, "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+  char h[240];
+  std::snprintf(h, sizeof h, "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
                 status, type, body.size());
   send_all(fd, h + body);
 }
@@ -99,6 +102,11 @@ struct Child {
   int64_t t_start = 0, t_stop = 0;
   bool stopping = false;
   int last_exit = -999;
+  bool want = false;            // user pressed Start (and not Stop): keep it running
+  bool restart_after = false;   // POST /restart: start again once it has stopped
+  int64_t t_respawn = 0;        // auto-restart due (0 = none)
+  int64_t t_auto[5] = {};       // last auto-restarts (ring)
+  int n_auto = 0;
 };
 
 }  // namespace
@@ -129,18 +137,55 @@ int main(int argc, char** argv) {
   ::listen(ls, 8);
   std::cerr << "rcws_launcher: http://<pi>:" << port << "/  runs " << cmd << "\n";
   Child ch;
+  auto start = [&](bool append) {
+    if (ch.pid > 0) return;
+    const pid_t pid = fork();
+    if (pid == 0) {
+      setsid();   // own process group: stop reaches go.sh and rcws_vision together
+      const int out = ::open(logp.c_str(), O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0644);
+      if (out >= 0) { dup2(out, 1); dup2(out, 2); ::close(out); }
+      ::close(ls);
+      execl("/bin/bash", "bash", cmd.c_str(), static_cast<char*>(nullptr));
+      _exit(127);
+    }
+    if (pid > 0) { ch.pid = pid; ch.t_start = rcws::now_ns(); ch.stopping = false; }
+  };
   while (!g_quit) {
     // reap / escalate
     if (ch.pid > 0) {
       int st = 0;
       if (waitpid(ch.pid, &st, WNOHANG) == ch.pid) {
         ch.last_exit = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
+        const bool by_user = ch.stopping;
         ch.pid = -1;
         ch.stopping = false;
+        if (ch.restart_after) {
+          ch.restart_after = false;
+          start(false);
+        } else if (!by_user && ch.want) {   // died on its own: try again unless it keeps dying
+          const int64_t now = rcws::now_ns();
+          int recent = 0;
+          for (int64_t t : ch.t_auto) recent += (t != 0 && now - t < 600000000000LL);
+          if (recent < 5) {
+            ch.t_respawn = now + 3000000000LL;
+            std::cerr << "rcws_launcher: program exited (" << ch.last_exit << "), restarting in 3 s\n";
+          } else {
+            ch.want = false;
+            std::cerr << "rcws_launcher: program keeps exiting (5 restarts in 10 min), left stopped\n";
+          }
+        }
       } else if (ch.stopping) {
         const double s = (rcws::now_ns() - ch.t_stop) * 1e-9;
         if (s > 12) kill(-ch.pid, SIGKILL);
         else if (s > 8) kill(-ch.pid, SIGTERM);
+      }
+    }
+    if (ch.t_respawn && rcws::now_ns() >= ch.t_respawn) {
+      ch.t_respawn = 0;
+      if (ch.want && ch.pid <= 0) {
+        ch.t_auto[ch.n_auto % 5] = rcws::now_ns();
+        ch.n_auto++;
+        start(true);
       }
     }
     pollfd p{ls, POLLIN, 0};
@@ -161,28 +206,32 @@ int main(int argc, char** argv) {
     if (path == "/" || path == "/index.html") {
       reply(fd, "200 OK", "text/html; charset=utf-8", kPage);
     } else if (path == "/state") {
-      char j[160];
+      char j[200];
       const bool run = ch.pid > 0 && !ch.stopping;
-      std::snprintf(j, sizeof j, "{\"running\":%s,\"stopping\":%s,\"uptime\":%.1f,\"exit\":%s,\"tail\":\"", run ? "true" : "false",
-                    ch.stopping ? "true" : "false", run ? (rcws::now_ns() - ch.t_start) * 1e-9 : 0.0,
-                    ch.last_exit == -999 ? "null" : std::to_string(ch.last_exit).c_str());
+      std::snprintf(j, sizeof j, "{\"running\":%s,\"stopping\":%s,\"uptime\":%.1f,\"exit\":%s,\"auto_restarts\":%d,\"tail\":\"",
+                    run ? "true" : "false", ch.stopping ? "true" : "false", run ? (rcws::now_ns() - ch.t_start) * 1e-9 : 0.0,
+                    ch.last_exit == -999 ? "null" : std::to_string(ch.last_exit).c_str(), ch.n_auto);
       reply(fd, "200 OK", "application/json; charset=utf-8", std::string(j) + rcws::web::json_escape(tail(logp, 40)) + "\"}");
     } else if (path == "/start" && post) {
-      if (ch.pid <= 0) {
-        const pid_t pid = fork();
-        if (pid == 0) {
-          setsid();   // own process group: stop reaches go.sh and rcws_vision together
-          const int out = ::open(logp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-          if (out >= 0) { dup2(out, 1); dup2(out, 2); ::close(out); }
-          ::close(ls);
-          execl("/bin/bash", "bash", cmd.c_str(), static_cast<char*>(nullptr));
-          _exit(127);
-        }
-        if (pid > 0) { ch.pid = pid; ch.t_start = rcws::now_ns(); ch.stopping = false; }
-      }
+      ch.want = true;
+      ch.t_respawn = 0;
+      start(false);
       reply(fd, "200 OK", "application/json", "{}");
     } else if (path == "/stop" && post) {
+      ch.want = false;
+      ch.t_respawn = 0;
+      ch.restart_after = false;
       if (ch.pid > 0 && !ch.stopping) { kill(-ch.pid, SIGINT); ch.stopping = true; ch.t_stop = rcws::now_ns(); }
+      reply(fd, "200 OK", "application/json", "{}");
+    } else if (path == "/restart" && post) {   // admin panel; cross-origin form POST, no body
+      ch.want = true;
+      ch.t_respawn = 0;
+      if (ch.pid > 0) {
+        ch.restart_after = true;
+        if (!ch.stopping) { kill(-ch.pid, SIGINT); ch.stopping = true; ch.t_stop = rcws::now_ns(); }
+      } else {
+        start(false);
+      }
       reply(fd, "200 OK", "application/json", "{}");
     } else {
       reply(fd, "404 Not Found", "text/plain", "not found");

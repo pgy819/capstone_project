@@ -70,6 +70,20 @@
   .leg .k { font-size: 11px; color: var(--dim); }
   .leg .t { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
   #s2state { font-size: 17px; font-weight: 800; }
+  /* admin mode (bottom of the side panel): diagnosis + recovery */
+  #admintoggle { background: none; border: 0; color: #4a535d; font-size: 12px; padding: 6px; margin-top: auto; text-align: center; }
+  #admin { display: none; border-color: #3a3320; }
+  #admin.open { display: block; }
+  .dg { display: grid; grid-template-columns: 14px 92px 1fr; gap: 2px 8px; font-size: 13px; align-items: start; }
+  .dg .s { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; background: #3a434d; }
+  .dg .s.good { background: var(--good); } .dg .s.warn { background: var(--warn); } .dg .s.bad { background: var(--bad); }
+  .dg .n { color: var(--dim); }
+  .dg .h { grid-column: 3; font-size: 12px; color: var(--warn); margin: -1px 0 4px; }
+  .abtn { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+  .abtn button { font-size: 13px; padding: 7px 4px; }
+  #alog { font: 11.5px/1.45 ui-monospace, Consolas, monospace; color: var(--dim); max-height: 140px; overflow-y: auto;
+    background: var(--panel2); border-radius: 6px; padding: 6px 8px; margin-top: 10px; white-space: pre-wrap; }
+  #adminsum { font-size: 14px; font-weight: 700; margin-bottom: 8px; }
   @media (max-width: 1000px) { body { grid-template-columns: 1fr; grid-template-rows: auto 55vh auto; } aside { border-left: 0; border-top: 1px solid var(--line); } }
 </style>
 </head>
@@ -147,13 +161,33 @@
     <button id="auto" style="width:100%;margin-top:8px;display:none">자동 추적 시작</button>
     <div class="note">다음 표적: 지금 표적을 빼고 화면 중앙에 가장 가까운 대상을 추적합니다. 비상 정지는 상단·하단 서보를 모두 멈춥니다.</div>
   </div>
+
+  <div class="card" id="admin">
+    <h2>관리자 모드 · 고장 진단</h2>
+    <div id="adminsum">–</div>
+    <div class="dg" id="diag"></div>
+    <div class="abtn">
+      <button id="a-s2restart">하단부 재시작</button>
+      <button id="a-imu">IMU 재초기화</button>
+      <button id="a-auto">자동 복구 끄기</button>
+      <button id="a-home">상단 홈 복귀</button>
+      <button id="a-track">자동 추적 재개</button>
+      <button id="a-clear">제외 표적 초기화</button>
+      <button id="a-estop">비상 정지 해제</button>
+      <button id="a-prog">프로그램 재시작</button>
+    </div>
+    <div class="note">자동 복구: 하단부가 일시적 고장(IMU 끊김·서보 응답 없음·전압·온도)으로 멈추면 원인이 사라진 뒤 스스로 다시 켭니다
+      (10분에 3번까지). 과부하·서보 오류·크랭크 범위 밖은 사람이 확인해야 해서 자동으로 켜지 않습니다. 프로그램이 죽으면 3초 뒤 자동으로 다시 실행됩니다.</div>
+    <div id="alog"></div>
+  </div>
+  <button id="admintoggle">관리자 모드 ▾</button>
 </aside>
 
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
 const RANGE = 90, HIST_S = 10, BUBBLE_DEG = 20;
-let ws = null, lastMsg = 0, st = {}, hist = [], s2 = null;
+let ws = null, lastMsg = 0, st = {}, hist = [], s2 = null, sys = null;
 
 /* ---------- camera ---------- */
 function camStart() {
@@ -173,6 +207,8 @@ function connect() {
     lastMsg = performance.now();
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     if (m.type === "status") onStatus(m);
+    else if (m.type === "sys") sys = m;
+    else if (m.type === "event") alog(m.text, m.level);
   };
 }
 setInterval(() => { if (ws && ws.readyState === 1 && performance.now() - lastMsg > 3000) { try { ws.close(); } catch {} } }, 1000);
@@ -242,7 +278,11 @@ function onS2(v) {
     note = v.base_over ? "받침이 보정 범위(±20°)를 넘었습니다" : v.sat ? "보정 한계에 닿았습니다" : "받침을 기울여도 위판은 수평을 유지합니다";
   } else if (v.state === "ESTOP") { cls = "fault"; txt = "비상 정지"; note = "보드 RESET 또는 조작 화면에서 해제"; }
   else if (v.state === "OFF") {
-    if (v.fault !== "none") { cls = "fault"; txt = "정지: " + (FAULT[v.fault] || v.fault); note = "원인을 확인한 뒤 '재시작'을 누르세요"; }
+    if (v.fault !== "none") {
+      cls = "fault"; txt = "정지: " + (FAULT[v.fault] || v.fault);
+      const transient = ["imu stale", "status reads failing", "low voltage", "over temperature", "ik"].includes(v.fault);
+      note = v.auto && transient && !v.gaveup ? "원인이 사라지면 자동으로 다시 켜집니다" : "원인을 확인한 뒤 '재시작'을 누르세요";
+    }
     else { txt = "꺼짐"; note = "'수평 유지 켜기'로 시작합니다"; }
   } else if (v.imu_wait) { cls = "coast"; txt = "IMU 다시 연결 중"; note = "신호가 돌아오면 자동으로 수평 유지를 다시 시작합니다"; }
   else if (v.state === "NEUTRAL") { txt = v.level ? "곧 수평 유지 시작" : "중립 대기"; note = v.level ? "" : "'수평 유지 켜기'로 시작합니다"; }
@@ -314,6 +354,149 @@ $("stop").onclick = () => {
 $("auto").onclick = () => send({ cmd: "mode", value: "auto" });
 $("lvl").onclick = () => send({ cmd: "s2", action: s2 && s2.level ? "off" : "on" });
 $("restart").onclick = () => send({ cmd: "s2", action: "restart" });
+
+/* ---------- admin mode: diagnosis + recovery ---------- */
+let adminOpen = false, prog = null, prev = {}, rdHist = [], vMax = 0;
+function setAdmin(on) {
+  adminOpen = on;
+  $("admin").classList.toggle("open", on);
+  $("admintoggle").textContent = on ? "관리자 모드 닫기 ▴" : "관리자 모드 ▾";
+  if (on) { diagnose(); $("admin").scrollIntoView({ block: "nearest" }); }
+}
+$("admintoggle").onclick = () => setAdmin(!adminOpen);
+document.addEventListener("keydown", (e) => { if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "a") setAdmin(!adminOpen); });
+
+function hhmmss() { const d = new Date(); return d.toTimeString().slice(0, 8); }
+function alog(text, level) {
+  const el = $("alog");
+  el.textContent = `${hhmmss()} ${level === "warn" || level === "error" ? "⚠ " : ""}${text}\n` + el.textContent.slice(0, 6000);
+}
+// launcher (:8000): is the program kept alive, how often it was restarted
+async function pollProg() {
+  try { const r = await fetch(`${location.protocol}//${location.hostname}:8000/state`, { cache: "no-store" }); prog = await r.json(); }
+  catch { prog = null; }
+}
+setInterval(() => { if (adminOpen) pollProg(); }, 3000);
+
+// events the page itself notices (also while the panel is closed): auto-recoveries and state changes
+function watch() {
+  const v = st.s2, L = st.link || {};
+  const was = prev;
+  const now = { link: !!(L.open && L.fresh), s2: v ? v.state : null, fault: v ? v.fault : null,
+                rec: v ? v.imu_rec : 0, drops: v ? v.imu_drops : 0, auto_n: v ? v.auto_n : 0, gaveup: v ? v.gaveup : false };
+  if (was.link !== undefined) {
+    if (was.link && !now.link) alog("STM32 상태 수신 끊김", "warn");
+    if (!was.link && now.link) alog("STM32 상태 수신 복구");
+    if (now.s2 !== was.s2 && now.s2) alog(`하단부 상태: ${was.s2 || "-"} → ${now.s2}${now.fault && now.fault !== "none" ? " (" + (FAULT[now.fault] || now.fault) + ")" : ""}`,
+                                         now.fault && now.fault !== "none" ? "warn" : "");
+    if (now.rec > was.rec) alog(`IMU 재연결 자동 복구 (누적 ${now.rec}회)`);
+    if (now.drops > was.drops) alog(`IMU 신호 끊김 → 중립 대기 후 자동 재개 (누적 ${now.drops}회)`);
+    if (now.auto_n > was.auto_n) alog(`하단부 자동 재시작 (누적 ${now.auto_n}회)`, "warn");
+    if (now.gaveup && !was.gaveup) alog("자동 복구 중단: 10분 내 3번 실패. 원인 확인 후 '하단부 재시작'", "error");
+  }
+  prev = now;
+  if (v) { rdHist.push([performance.now() / 1000, v.rd_fail]); rdHist = rdHist.filter((p) => performance.now() / 1000 - p[0] <= 30); }
+}
+function rdRate() {   // bus read failures over the last 30 s (u8 counter, wraps)
+  if (rdHist.length < 2) return 0;
+  let n = 0; for (let i = 1; i < rdHist.length; i++) n += (rdHist[i][1] - rdHist[i - 1][1] + 256) % 256;
+  return n;
+}
+
+function diagnose() {
+  const rows = [];
+  const add = (lvl, name, val, hint) => rows.push([lvl, name, val, lvl === "good" ? "" : hint || ""]);
+  const wsOk = ws && ws.readyState === 1 && performance.now() - lastMsg < 2000;
+  add(wsOk ? "good" : "bad", "웹 연결", wsOk ? "정상" : "끊김", "라즈베리파이 프로그램이 꺼졌거나 재시작 중. 아래 '프로그램 재시작' 또는 바탕화면 'RCWS 전시 화면'");
+  if (!wsOk) return render(rows);
+
+  const fps = st.fps || 0;
+  add(fps >= 15 ? "good" : fps >= 5 ? "warn" : "bad", "카메라", `${fps.toFixed(0)} fps · 검출 ${st.det_ms ? st.det_ms.toFixed(1) : "–"} ms`,
+      "카메라 리본 케이블 확인. 계속 0이면 '프로그램 재시작'");
+  const L = st.link || {};
+  if (!L.open) add("bad", "STM32 연결", "포트 없음", "STM32 USB/UART 배선(PC6·PC7) 확인 후 '프로그램 재시작'");
+  else if (!L.fresh) add("bad", "STM32 연결", "응답 없음", "STM32 전원 확인, NUCLEO 검은 RESET 버튼. 펌웨어가 rcws5인지 확인");
+  else {
+    const f = L.flags || 0;
+    add(f & 2 ? "warn" : "good", "STM32 연결", f & 2 ? "명령 끊김(0.5 s+)" : `정상 · CRC 오류 ${L.crc_err || 0}`, "라즈베리파이 ↔ STM32 UART 선 접촉 확인");
+    if (f & 64) {
+      const p = !!(f & 16), t = !!(f & 32);
+      add(p && t ? "good" : "bad", "상단 서보", `Pan(ID2) ${p ? "응답" : "없음"} · Tilt(ID1) ${t ? "응답" : "없음"}`,
+          "서보 전원(12 V)·URT 포트 B 케이블 확인 후 STM32 RESET");
+    }
+    const estop = !!(st.op && st.op.estop);
+    const g = estop ? "ESTOP" : L.guard;
+    add(g === "RUN" ? "good" : g === "ESTOP" || g === "TORQUE_OFF" ? "bad" : "warn", "상단 구동", (GUARD[g] || ["", g])[1],
+        estop ? "'비상 정지 해제' → '자동 추적 재개'" : "");
+  }
+
+  const v = st.s2;
+  if (!v) add(L.fresh ? "warn" : "bad", "하단부", "정보 없음", "STM32 펌웨어가 rcws5가 아님 (VS Code → PlatformIO → rcws5 → Upload)");
+  else {
+    const flt = v.fault !== "none";
+    add(flt || v.state === "ESTOP" ? "bad" : v.state === "RUN" || !v.level ? "good" : "warn", "하단 상태",
+        `${v.state}${flt ? " · " + (FAULT[v.fault] || v.fault) : ""}${v.last_fault !== "none" ? " · 최근 고장: " + (FAULT[v.last_fault] || v.last_fault) : ""}`,
+        flt ? hintFault(v) : v.state === "ESTOP" ? "STM32 RESET 버튼" : "");
+    const imuBad = !v.imu_ok, imuOld = !v.imu_fresh;
+    add(imuBad ? "bad" : imuOld ? "warn" : "good", "IMU",
+        imuBad ? "초기화 안 됨" : `${v.imu_fresh ? "정상" : "끊김"} · ${v.imu_age} ms · 재연결 ${v.imu_rec} · 자동재개 ${v.imu_drops}`,
+        "'IMU 재초기화'. 반복되면 IMU INT(흰색)·GND 선 접촉 확인, 서보 케이블과 떨어뜨리기");
+    if (v.legs) {
+      const tm = Math.max(...v.temp);
+      vMax = Math.max(vMax, v.volt);   // supply seen since the page opened (7.4 V or 12 V servos)
+      add(v.fault === "low voltage" || v.volt < 0.8 * vMax ? "bad" : v.volt < 0.9 * vMax ? "warn" : "good", "서보 전원",
+          `${v.volt.toFixed(1)} V (최고 ${vMax.toFixed(1)} V)`, "서보 전원 어댑터 연결·용량 확인");
+      add(tm >= 60 ? "bad" : tm >= 50 ? "warn" : "good", "다리 온도", v.temp.map((c) => c + "°C").join(" / "), "수평 유지 끄고 식히기 (65°C에서 자동 정지)");
+      add(v.load >= 80 ? "bad" : v.load >= 50 ? "warn" : "good", "다리 부하", `${v.load} %`, "다리·크랭크가 걸리는 곳 없는지 확인");
+    } else add("bad", "다리 서보", "응답 없음", "URT 포트 A 케이블(ID3→4→5)·서보 전원 확인");
+    const rr = rdRate();
+    add(rr === 0 ? "good" : rr < 10 ? "warn" : "bad", "서보 통신", `읽기 실패 ${rr}회/30 s`, "서보 버스 케이블 접촉 확인");
+    add(v.isr_us > 1500 ? "bad" : v.isr_us > 1000 ? "warn" : "good", "제어 루프", `최대 ${v.isr_us} µs / 2000 µs`, "제어 주기 여유 부족. 로그를 개발자에게 전달");
+    add(v.gaveup ? "bad" : v.auto ? "good" : "warn", "자동 복구", `${v.auto ? "켜짐" : "꺼짐"} · 자동 재시작 ${v.auto_n}회${v.gaveup ? " · 중단됨" : ""}`,
+        v.gaveup ? "반복 고장: 원인 확인 후 '하단부 재시작'" : "시연 중에는 켜 두세요");
+  }
+  if (sys) {
+    const t = sys.temp_c, thr = sys.throttled ? parseInt(sys.throttled, 16) : 0;
+    add(t > 80 || (thr & 0xF) ? "bad" : t > 70 || (thr >> 16) & 0xF ? "warn" : "good", "라즈베리파이",
+        `${t == null ? "–" : t.toFixed(1) + " °C"}${thr & 1 ? " · 전압 부족" : ""}${thr & 4 ? " · 속도 제한" : ""}`,
+        thr & 1 ? "라즈베리파이 전원 어댑터(5 V 5 A) 확인" : "통풍 확인, 쿨러 동작 확인");
+  }
+  if (prog) add(prog.auto_restarts > 0 ? "warn" : "good", "프로그램", `실행 ${Math.floor(prog.uptime / 60)}분 · 자동 재실행 ${prog.auto_restarts}회`,
+                "프로그램이 스스로 종료된 적 있음. logs/launcher.txt를 개발자에게 전달");
+  render(rows);
+}
+function hintFault(v) {
+  return { "imu stale": "IMU 재초기화 또는 자동 복구 대기 (IMU 배선 확인)", "status reads failing": "서보 버스 케이블 확인, 자동 복구 대기",
+           "low voltage": "서보 전원 확인, 자동 복구 대기", "over temperature": "식을 때까지 대기 (60초 뒤 자동 복구)",
+           "overload": "다리에 걸린 것 제거 후 '하단부 재시작'", "servo error bits": "서보 상태 확인 후 '하단부 재시작'",
+           "crank out of range": "전원 끄고 크랭크를 손으로 중립 근처로 돌린 뒤 STM32 RESET",
+           "legs not answering": "다리 서보 전원·케이블 확인 후 STM32 RESET", "ik": "'하단부 재시작'" }[v.fault] || "'하단부 재시작'";
+}
+function render(rows) {
+  const bad = rows.filter((r) => r[0] === "bad").length, warn = rows.filter((r) => r[0] === "warn").length;
+  $("adminsum").className = bad ? "bad" : warn ? "warn" : "good";
+  $("adminsum").textContent = bad ? `이상 ${bad}건 · 주의 ${warn}건` : warn ? `주의 ${warn}건` : "모두 정상";
+  $("diag").innerHTML = rows.map(([l, n, val, h]) =>
+    `<span class="s ${l}"></span><span class="n">${n}</span><span>${val}</span>${h ? `<span class="h">${h}</span>` : ""}`).join("");
+  const v = st.s2;
+  $("a-auto").textContent = v && !v.auto ? "자동 복구 켜기" : "자동 복구 끄기";
+  for (const id of ["a-s2restart", "a-imu", "a-auto"]) $(id).disabled = !v;
+}
+setInterval(() => { watch(); if (adminOpen) diagnose(); }, 1000);
+
+const confirmed = (msg) => confirm(msg);
+$("a-s2restart").onclick = () => { send({ cmd: "s2", action: "restart" }); alog("관리자: 하단부 재시작"); };
+$("a-imu").onclick = () => { send({ cmd: "s2", action: "imu_init" }); alog("관리자: IMU 재초기화 (수평 유지 잠시 멈춤 → 자동 재개)"); };
+$("a-auto").onclick = () => { const on = st.s2 && !st.s2.auto; send({ cmd: "s2", action: on ? "auto_on" : "auto_off" }); alog(`관리자: 자동 복구 ${on ? "켬" : "끔"}`); };
+$("a-home").onclick = () => { send({ cmd: "home" }); alog("관리자: 상단 홈 복귀"); };
+$("a-track").onclick = () => { send({ cmd: "mode", value: "auto" }); alog("관리자: 자동 추적 재개"); };
+$("a-clear").onclick = () => { send({ cmd: "clear_stops" }); alog("관리자: 제외 표적 초기화"); };
+$("a-estop").onclick = () => { send({ cmd: "estop_clear" }); setTimeout(() => send({ cmd: "mode", value: "auto" }), 2000); alog("관리자: 비상 정지 해제"); };
+$("a-prog").onclick = () => {
+  if (!confirmed("라즈베리파이 추적 프로그램을 다시 시작할까요? 화면이 10~20초 끊깁니다.")) return;
+  fetch(`${location.protocol}//${location.hostname}:8000/restart`, { method: "POST", mode: "no-cors" }).catch(() => {});
+  alog("관리자: 프로그램 재시작 요청");
+};
 
 camStart(); connect(); requestAnimationFrame(draw);
 </script>

@@ -251,6 +251,10 @@ void Link_EncodeS2Legs(uint8_t out[LINK_FRAME_LEN], const LinkS2Legs_t *l)
     out[7] = l->load_max_pct;
     out[8] = l->imu_age_ms;
     out[9] = l->imu_recoveries;
+    out[10] = l->auto_restarts;
+    out[11] = l->diag;
+    out[12] = l->read_fail;
+    out[13] = l->isr_max_10us;
     seal(out);
 }
 
@@ -266,6 +270,10 @@ int Link_DecodeS2Legs(const uint8_t f[LINK_FRAME_LEN], LinkS2Legs_t *l)
     l->load_max_pct = f[7];
     l->imu_age_ms = f[8];
     l->imu_recoveries = f[9];
+    l->auto_restarts = f[10];
+    l->diag = f[11];
+    l->read_fail = f[12];
+    l->isr_max_10us = f[13];
     return 1;
 }
 
