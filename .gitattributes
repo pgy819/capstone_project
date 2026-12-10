@@ -5,3 +5,5 @@ mechanical/**/*.html linguist-generated=true
 *.step  linguist-generated=true -diff
 *.stl   linguist-generated=true -diff
 docs/field_runs/** linguist-documentation=true
+# 모니터 표적 페이지: 손에 든 휴대폰 사진을 base64로 넣은 파일(약 350 KB, 대부분 이미지 데이터)
+tools/monitor_target.html linguist-generated=true
