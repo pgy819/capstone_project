@@ -10,13 +10,17 @@
 | 센서 | BNO085 IMU (Stage 2) | 플랫폼 기울기 |
 | 기구 | 3D 프린팅 (CadQuery 생성기) | 짐벌, 3-RRS 플랫폼, 통합 하우징 |
 
-## 현재 상태 (2026-12-02)
+## 현재 상태 (2026-12-10)
 
 | 부분 | 상태 |
 |---|---|
-| Stage 2 수평 유지 (STM32 펌웨어) | **완료.** 자동 튜닝·리밋 사이클 대책까지 실기 확인 ([STAGE2.md](stm32_controller/STAGE2.md)) |
-| 기구 (Stage 1 짐벌, Stage 2 플랫폼, 통합 하우징) | **프레임 완성**, 미세 치수만 조정 중 ([mechanical/](mechanical/README.md)) |
-| Stage 1 추적 (Pi 런타임 + STM32) | 기능 구현 완료(패킷 v2 링크, 웹 조작, 안전 감시, 레이저). **남은 일: 서보 식별 실측과 게인 튜닝** ([SYSID_FIELD.md](docs/SYSID_FIELD.md)) |
+| Stage 1 추적 (Pi 런타임 + STM32) | **튜닝 완료.** 조준 Best(절대 방위 알파-베타 + Smith 예측 + 피드포워드), K 6 / D 3 / FF 30 %, 거리별 가변 K, 서보 내부 P 64 |
+| Stage 2 수평 유지 | **완료.** Stage 1을 올린 상태로 재보정·자동 튜닝 통과(kp 0.100, ki 5.6, kd 0.004) |
+| 5축 통합 (env `rcws5`) | **동작 확인.** 남은 일: IMU 배선 정리(INT 선 접촉), 4시간 연속 운전 시험 |
+| 전시 화면 | `http://<pi>:8080/show`, Pi 바탕화면 "RCWS 전시 화면" 아이콘 |
+| 실기 확인 전 (`s2-web` 브랜치) | 전시 화면의 하단부 상태·수평 유지 버튼, IMU 끊김 자동 복구 |
+
+**시운전:** [docs/TRIAL_RUN.md](docs/TRIAL_RUN.md)
 
 ## 폴더
 
