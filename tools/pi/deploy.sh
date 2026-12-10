@@ -105,7 +105,7 @@ echo "[rcws] throttled=\$thr \$([ "\$thr" = 0x0 ] && echo OK || echo '!! UNDERVO
 RC=0
 trap ':' INT
 ./build/rcws_vision --config "\$CFG" --source camera --detector hailo $UART_ARGS \\
-    --log "$DEST/logs/\$NAME.rlog" --clip-seconds $CLIP --preview 8080 --web-root "$RPI/web" || RC=\$?
+    --log "$DEST/logs/\$NAME.rlog" --clip-seconds $CLIP --preview 8080 --preview-fps 25 --web-root "$RPI/web" || RC=\$?
 trap - INT
 echo "[rcws] rcws_vision exit=\$RC"
 mv -f run.rclip "$DEST/logs/\$NAME.rclip" 2>/dev/null || true

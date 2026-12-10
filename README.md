@@ -18,7 +18,7 @@
 | Stage 2 수평 유지 | **완료.** Stage 1을 올린 상태로 재보정·자동 튜닝 통과(kp 0.100, ki 5.6, kd 0.004) |
 | 5축 통합 (env `rcws5`) | **동작 확인.** 남은 일: IMU 배선 정리(INT 선 접촉), 4시간 연속 운전 시험 |
 | 전시 화면 | `http://<pi>:8080/show`, Pi 바탕화면 "RCWS 전시 화면" 아이콘 |
-| 실기 확인 전 (`s2-web` 브랜치) | 전시 화면의 하단부 상태·수평 유지 버튼, IMU 끊김 자동 복구 |
+| 하단부 웹 표시 (12-10, **실기 확인 전**) | 전시 화면에 하단부 상태·수평계·다리 온도, 수평 유지 켜기/끄기 버튼, IMU 끊김 자동 복구. STM32에 `rcws5`를 다시 올려야 동작 |
 
 **시운전:** [docs/TRIAL_RUN.md](docs/TRIAL_RUN.md)
 
@@ -80,7 +80,7 @@ ssh -t <사용자>@rcwspi.local "curl -fsSL https://raw.githubusercontent.com/pg
 | `stage1-tuned-1208` | 12/8 | Stage 1 실기 튜닝 완료 (K 6, FF, 가변 K, 발진 감시) — [docs/STAGE1_TUNING.md](docs/STAGE1_TUNING.md) |
 | `integrated-v1` | 12/10 | 5축 통합 동작 확인 (Best 조준, 서보 P 64, Stage 2 재튜닝), 전시 화면 |
 
-**브랜치:** `main` = 장비에 올라가 있는 확정 버전. `s2-web` = 실기 확인 전 기능(전시 화면 하단부·수평 유지 버튼, IMU 끊김 자동 복구). 확인되면 `main`에 합칩니다.
+**되돌리기:** 하단부 웹 표시를 합치기 직전 상태는 태그 `integrated-v1`입니다. 문제가 있으면 `git checkout integrated-v1` 후 STM32 업로드·Pi 배포.
 
 ### 작업 규칙
 - 평소에는 `main` 하나에서 작업하고 커밋합니다.
