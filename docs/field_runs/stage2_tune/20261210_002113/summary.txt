@@ -1,0 +1,18 @@
+port COM3
+log folder C:\capstone_project\docs\field_runs\stage2_tune\20261210_002113
+BASE MUST STAY STILL. Hand near B1 (ESTOP). Ctrl-C stops.
+gains before: (0.1, 5.6, 0.004)
+0) axis alignment (Ki 4)
+  align r+3  dir  +2.9 deg  off-axis  13%
+  align p+3  dir  -1.5 deg  off-axis   7%
+   -> mount yaw trim +0.0 deg in total, residual +0.7 deg
+A) Ki sweep (kp = kd = 0)
+  kp 0.000 ki   4.0 kd 0.0000  r+6  dir  -3.7  os   0%  settle 0.63s  rings 0  ss   5%  off-axis   6%  jit 0.005  ok
+  kp 0.000 ki   4.0 kd 0.0000  p+6  dir  -1.8  os   0%  settle 0.45s  rings 0  ss   3%  off-axis   5%  jit 0.004  ok
+  kp 0.000 ki   6.0 kd 0.0000  r+6  dir  -3.3  os   7%  settle 0.30s  rings 1  ss   2%  off-axis   7%  jit 0.001  ok
+  kp 0.000 ki   6.0 kd 0.0000  p+6  dir  -5.0  os  14%  settle 0.50s  rings 1  ss   3%  off-axis   6%  jit 0.003  ok
+  kp 0.000 ki   8.0 kd 0.0000  r+6  dir  -2.6  os  33%  settle 0.54s  rings 2  ss   3%  off-axis  11%  jit 0.004  UNSTABLE: overshoot 33%
+   -> Ki 5.6 (last stable 6.0, rings at 8)
+B) Kd sweep at Ki 5.6
+STOPPED: gains not accepted: (0.0, 5.6, 0.0)
+levelling left OFF (neutral). 's2 level on' to run with the gains above.

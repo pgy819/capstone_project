@@ -1,0 +1,46 @@
+>> 
+>> s2 stat
+S2 NEUTRAL fault=none level=off mount=cal dir=1,1,1
+tilt deg 0.00 0.00  u deg 0.00 0.00  yaw_par deg 0.00  steps 2048 2048 2048  flags 0
+supply at boot V 7.5  low-voltage fault below V 6.0
+limit-cycle resets 0
+gains kp 0.100 ki 5.60 kd 0.0040
+imu ok i2c kHz 400 age ms 0 grv 12816 gyro 12816 i2c_err 0 restarts 0 recoveries 0 (fail 0, hub resets 0, storms 0)
+bus frames 32331 busy_skip 0 reads 1293 ok 1293 fail 0
+>> s2 stat
+isr us max 40.5 avg 30.7 (tick 2000)
+ID3 pos 2049 load% 0.0 V 7.6 C 25 st 0 err 0
+ID4 pos 2045 load% -3.2 V 7.5 C 26 st 0 err 0
+ID5 pos 2046 load% -2.4 V 7.5 C 27 st 0 err 0
+S2 NEUTRAL fault=none level=off mount=cal dir=1,1,1
+tilt deg 0.00 0.00  u deg 0.00 0.00  yaw_par deg 0.00  steps 2048 2048 2048  flags 0
+supply at boot V 7.5  low-voltage fault below V 6.0
+limit-cycle resets 0
+gains kp 0.100 ki 5.60 kd 0.0040
+imu ok i2c kHz 400 age ms 0 grv 12827 gyro 12827 i2c_err 0 restarts 0 recoveries 0 (fail 0, hub resets 0, storms 0)
+bus frames 32359 busy_skip 0 reads 1294 ok 1294 fail 0
+>> s2 gains 0.0000 4.000 0.00000
+isr us max 40.5 avg 30.6 (tick 2000)
+ID3 pos 2049 load% 0.0 V 7.6 C 25 st 0 err 0
+ID4 pos 2045 load% -3.2 V 7.5 C 26 st 0 err 0
+ID5 pos 2046 load% -2.4 V 7.5 C 27 st 0 err 0
+gains set
+>> s2 level on
+level on
+[s2] RUN
+>> s2 gains 0.0000 4.000 0.00000
+gains set
+>> s2 step r 3.00 1200
+STEP BEGIN axis=r amp_cdeg=300 pre=50 hold=300 n=6 status=abort kp=0.000 ki=4.00 kd=0.0000
+D,1162,-181,-236,1986
+D,1172,-169,-254,1984
+D,1182,-156,-272,1981
+D,1182,-156,-290,1979
+D,1192,-143,-308,1976
+D,1204,-130,-326,1973
+STEP END
+>> s2 gains 0.0000 4.000 0.00000
+[s2] RAMP_IN
+gains set
+>> s2 level off
+level off (neutral)

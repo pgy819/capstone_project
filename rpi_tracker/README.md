@@ -15,11 +15,13 @@ rpi_tracker/
   src/record/                바이너리 로그(.rlog), RAM 클립 기록·재생(.rclip)
   src/sim/                   합성 장면 + 오라클 검출기 (하드웨어 없이 개발·시험)
   src/app/                   rcws_vision(본체), 웹 화면 서버, rcws_launcher(시작/종료 페이지)
-  web/index.html             운용자 웹 화면
+  src/control/               조준 보조: 서보 지연 보정, 릴레이 자동 튜닝, 표적 절대 방위 알파-베타(Best)
+  web/index.html             운용자 웹 화면 (:8080/)
+  web/show.html              전시 화면 (:8080/show): 큰 카메라 화면(잠금 표적만 박스), 처리 속도, 모터 상태
   tests/                     단위·시나리오 시험 (rcws_tests)
 ```
 
-아래 1~6절은 개발 순서대로 쌓인 기록이고, 현재 동작은 7절(v4)까지 모두 포함한 상태입니다.
+아래 1~7절은 개발 순서대로 쌓인 기록이고, 현재 동작은 8절(v5, 12월 실기 튜닝)까지 모두 포함한 상태입니다.
 
 ## 1. 빌드 (Raspberry Pi 5, Raspberry Pi OS Bookworm 64-bit)
 
@@ -28,7 +30,7 @@ sudo apt install -y cmake g++ pkg-config libopencv-dev libcamera-dev hailo-all p
 cd rpi_tracker
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j4
-./build/rcws_tests                       # 42 tests, 0 failed checks 이어야 함
+./build/rcws_tests                       # 50 tests, 0 failed checks 이어야 함
 sudo setcap cap_sys_nice+ep build/rcws_vision   # SCHED_FIFO 허용 (Core 1, 우선순위 70)
 ```
 
@@ -215,3 +217,18 @@ python3 tools/rcws_log.py run.rlog       # 조준 출력 점유율·HOLD 이유,
 - 같은 색·같은 모양의 휴대폰이 완전히 겹쳤다 갈라지면(merge) 어느 쪽이 원래 표적인지 영상만으로는 보장할 수 없다. 합성 장면에서는 두 휴대폰이 등속으로 지나가서 칼만 예측이 대부분 구별해 내지만, 겹친 채 멈추거나 방향을 바꾸면 틀릴 수 있다. 그래서 분리 직후 AMBIGUOUS로 표시하고 1초 동안 조준 출력을 멈추는 것이 이 기능의 목표다.
 - 채점 방법: 두 휴대폰 중심이 박스 크기보다 가까운 프레임은 어느 쪽을 따라가는지 기하로 판정할 수 없어 집계에서 뺐다.
 - 합성 장면은 실제 카메라의 블러·조명·검출기 특성과 다르다. Pi 5 현장 실행(run 3)으로 다시 확인해야 한다. 특히 COCO 'cell phone' 점수가 낮은 실제 검출기에서 트랙 확정(3회)과 재식별 문턱(색 거리 0.35)을 조정해야 할 수 있다.
+
+## 8. v5 — 실기 튜닝과 전시 화면 (2026-12-07 ~ 12-10)
+
+측정값과 근거는 [`../docs/STAGE1_TUNING.md`](../docs/STAGE1_TUNING.md).
+
+| 항목 | 내용 | 위치 |
+|---|---|---|
+| 조준 Best (기본) | 표적 절대 방위 = 카메라 각 + 그 순간 짐벌 각. 알파-베타로 거른 뒤 (도착 시각 + 서보 지연)까지 예측해 오차를 보냄(Smith형). STM32는 도착 뒤 자기 움직임을 빼고(SELF_COMP), 표적 속도 × FF를 더함 | `main.cpp`, `control/servo_comp.*` |
+| 기본 게인 | K 6, D 3, FF 30 %. 웹 Tuning 카드에서 바꿀 수 있음 | `main.cpp` Args |
+| 거리별 가변 K | 박스 각크기 15°까지 전체, 35°에서 K ×0.62·D ×0.3·FF 0, 60° 이상에서 추가 ×0.56. 줄일 때는 즉시, 복귀는 1.5 s에 걸쳐 | `main.cpp` |
+| 최신 프레임만 처리 | 대기열에 쌓인 오래된 프레임을 버려 근거리 지연 누적 제거 | `camera/libcamera_source.cpp` |
+| 서보 실제 위치 (nucleo_f401re 펌웨어) | STM32가 보내는 측정 위치(POS 프레임)로 짐벌 각을 씀. 없으면 "목표 + 지연" 방식으로 자동 대체. 조작 화면 스위치 | `link/uart_link.*` |
+| Lock-On | 잠근 표적이 사라질 때까지 추적, 다음 표적은 화면 가운데에 가장 가까운 대상 | `perception/perception.cpp` |
+| 전시 화면 | `/show`, `/show.mjpg`(잠금 표적만 모서리 박스). Pi 바탕화면 "RCWS 전시 화면" 아이콘(추적이 꺼져 있으면 런처로 시작) | `app/preview_server.cpp`, `web/show.html`, `tools/pi/deploy.sh` |
+| 시연 안전 | 표적 10 s 없으면 정면 복귀, 가장자리 박스 보정 절반 | `main.cpp` |

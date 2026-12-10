@@ -1,0 +1,7 @@
+port COM3
+log folder C:\capstone_project\docs\field_runs\stage2_tune\20261210_001449
+BASE MUST STAY STILL. Hand near B1 (ESTOP). Ctrl-C stops.
+gains before: (0.1, 5.6, 0.004)
+0) axis alignment (Ki 4)
+STOPPED: alignment step failed (firmware abort)
+levelling left OFF (neutral). 's2 level on' to run with the gains above.

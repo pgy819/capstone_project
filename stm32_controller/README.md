@@ -22,7 +22,7 @@ pio device monitor -e rcws5        # ST-LINK VCP 콘솔 115200: help
 | `src/main.c` | 공통 | 클록·주변장치 초기화, TIM2 500 Hz 제어 루프, 인터럽트 핸들러, env별 분기 |
 | `src/link_proto.c` · `include/link_proto.h` | 1 | Pi ↔ STM32 패킷 v2 (16 B, CRC-16, 양방향). **Pi 빌드도 이 파일을 그대로 컴파일**합니다 |
 | `src/protocol.c` | 1 | Pi 링크 수신 앞단 (USART6 DMA 링버퍼 → 패킷 v2 파서) |
-| `src/servo_guard.c` | 1 | 조준 동작 다듬기·안전 감시 (데드밴드, 속도·가속 제한, 정지, 통신 끊김) |
+| `src/servo_guard.c` | 1 | 조준 동작 다듬기·안전 감시 (데드밴드 히스테리시스, 속도 180 °/s·가속 1500 °/s² 제한, 발진 감시, 통신 끊김) |
 | `src/feetech_sts.c` | 공통 | STS3215 버스 패킷 (SYNC WRITE, READ, ID·EEPROM 설정) |
 | `include/laser.h` | 1 | HW-493 레이저 (추적 빌드 전용) |
 | `src/servo_bus.c` | 2 | 틱마다 DMA 프레임 1개로 Stage 1·2 서보 5대를 함께 구동 |
@@ -38,6 +38,15 @@ pio device monitor -e rcws5        # ST-LINK VCP 콘솔 115200: help
 - Stage 2 설정 순서·명령표·튜닝 기록: [`STAGE2.md`](STAGE2.md)
 - 서보 식별 실측 절차: [`../docs/SYSID_FIELD.md`](../docs/SYSID_FIELD.md), MATLAB 분석: [`../matlab/README.md`](../matlab/README.md)
 - Stage 2 튜닝 원본 기록: [`../docs/field_runs/stage2_tune/`](../docs/field_runs/stage2_tune/)
+- Stage 1 실기 튜닝과 서보 내부 P 조정: [`../docs/STAGE1_TUNING.md`](../docs/STAGE1_TUNING.md)
+- 팀원 시운전: [`../docs/TRIAL_RUN.md`](../docs/TRIAL_RUN.md)
+
+## 최근 변경 (12월)
+- 발진 감시(`Guard_OscStep`), 속도·가속 제한 강화, 데드밴드 히스테리시스.
+- 패킷 v2 플래그 `RATE_FF`(표적 속도 피드포워드), `SELF_COMP`(도착 뒤 자기 움직임 제거).
+- `nucleo_f401re` env: 틱마다 서보 실제 위치를 읽어 Pi로 보냄(POS 프레임 100 Hz). `rcws5`에서는 Stage 2가 읽기 슬롯을 쓰므로 꺼져 있음.
+- Stage 2 다시 보정·자동 튜닝(Stage 1을 올린 상태): kp 0.100, ki 5.6, kd 0.004.
+- 실기 확인 전(`s2-web` 브랜치): 하단부 상태 상향 프레임, 웹에서 수평 유지 켜기/끄기, IMU 끊김 자동 재개.
 
 ## 시험
 

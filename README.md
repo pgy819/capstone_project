@@ -33,6 +33,9 @@ capstone_project/
 ├── mechanical/         기구 생성기(generators/)와 현재 출력 묶음(release/)
 └── docs/
     ├── PINMAP.md       전체 배선·핀 (여기 한 곳에만 적음)
+    ├── TRIAL_RUN.md    팀원용 시운전 안내 (켜는 순서, 비상 정지, 하지 말 것)
+    ├── STAGE1_TUNING.md  Stage 1 실기 튜닝 기록과 최종 설정 (12-07~12-09)
+    ├── DEMO_SAFETY.md  4시간 시연 안전 계획
     ├── SYSID_FIELD.md  서보 식별 실측 절차
     ├── field_runs/     현장 실행·튜닝 기록 (run 1~3, Stage 2 튜닝)
     └── archive/        지금 구조와 맞지 않는 옛 문서
@@ -74,6 +77,10 @@ ssh -t <사용자>@rcwspi.local "curl -fsSL https://raw.githubusercontent.com/pg
 | `archive-before-cleanup` | 12/2 | **저장소 정리 직전.** 모든 기구 버전 폴더와 옛 폴더 구조(`rcws_stage1/`)가 그대로 있음 |
 | `mech-stage1-v0.9.2s-b`, `mech-stage2-v0.9`, `mech-integrated-v2.0` | 12/2 | 정리 후 현재 기구 3종 |
 | `mech-final-v1` | 12/6 | 최종 기구(통합 v2.0e): 크랭크 핀 이중 너트, 서보 요람 미는 나사, 플랫폼 케이블 구멍 확대 |
+| `stage1-tuned-1208` | 12/8 | Stage 1 실기 튜닝 완료 (K 6, FF, 가변 K, 발진 감시) — [docs/STAGE1_TUNING.md](docs/STAGE1_TUNING.md) |
+| `integrated-v1` | 12/10 | 5축 통합 동작 확인 (Best 조준, 서보 P 64, Stage 2 재튜닝), 전시 화면 |
+
+**브랜치:** `main` = 장비에 올라가 있는 확정 버전. `s2-web` = 실기 확인 전 기능(전시 화면 하단부·수평 유지 버튼, IMU 끊김 자동 복구). 확인되면 `main`에 합칩니다.
 
 ### 작업 규칙
 - 평소에는 `main` 하나에서 작업하고 커밋합니다.
