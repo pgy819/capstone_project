@@ -2,7 +2,7 @@
  * Host tests for link_proto.c (packet v2): round trip, CRC reference value, resynchronisation after
  * byte slips / garbage / truncated frames, header bytes inside the payload.
  * and the STM32 front end protocol.c (sanity gate, shared packet, error counter).
- *   cc -std=c99 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_link.c ../src/link_proto.c ../src/protocol.c -o test_link && ./test_link
+ *   cc -std=c99 -Wall -Wextra -DLOS_HOST_TEST -I../include test_link.c ../src/link_proto.c ../src/protocol.c -o test_link && ./test_link
  */
 #include <stdio.h>
 #include <stdlib.h>

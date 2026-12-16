@@ -1,9 +1,9 @@
-// rcws_vision - Stage 1 (Step 1) runtime: object recognition + tracking + logging on Pi 5.
+// los_vision - Stage 1 (Step 1) runtime: object recognition + tracking + logging on Pi 5.
 // The gimbal is fixed in Step 1; estimates are absolute LOS angles in the camera mount frame.
 //
-//   rcws_vision --config config/rcws.ini --source camera --detector hailo --log run.rlog
-//   rcws_vision --source synthetic --detector oracle --frames 1200          (PC, no hardware)
-//   rcws_vision --source replay:run.rclip --detector replay:run.rlog --log replay.rlog
+//   los_vision --config config/los.ini --source camera --detector hailo --log run.rlog
+//   los_vision --source synthetic --detector oracle --frames 1200          (PC, no hardware)
+//   los_vision --source replay:run.rclip --detector replay:run.rlog --log replay.rlog
 #include <atomic>
 #include <unistd.h>
 #include <csignal>
@@ -31,11 +31,11 @@
 #include "link/uart_link.hpp"
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
-#ifdef RCWS_HAVE_HAILO
+#ifdef LOS_HAVE_HAILO
 #include "detect/hailo_detector.hpp"
 #endif
 
-using namespace rcws;
+using namespace los;
 
 namespace {
 std::atomic<bool> g_stop{false};
@@ -72,6 +72,8 @@ struct Args {
   // compensation (Pi + STM32 LINK_F_SELF_COMP), ff = share of the target rate sent as feed-forward,
   // sched = keep K x tau constant when the vision latency changes. Off until checked on the gimbal.
   bool comp = false;
+  bool best_pred = true;   // 12-16 C0~C3 study: Best predicts the bearing to (arrival + servo lag); off = use the
+                           // latest measured bearing (step C1: time-synced absolute bearing, no prediction)
   bool posfb = true;       // 12-09: measured servo position (POS frames) for the absolute bearing
   // field 2026-12-08 (K 6, 17 deg/s stop-go): FF 50 % cuts the lag 169 -> 92 ms (pan) / 171 -> 102 ms
   // (tilt) for 0.1 / 0.4 deg overshoot; 70 % and up overshoots 0.7-2.4 deg (rate x delay).
@@ -89,7 +91,7 @@ struct Args {
 };
 
 void usage() {
-  std::cerr << "usage: rcws_vision [--config f.ini] [--source camera|synthetic|replay:CLIP]\n"
+  std::cerr << "usage: los_vision [--config f.ini] [--source camera|synthetic|replay:CLIP]\n"
                "                   [--detector hailo|oracle|none|replay:RLOG] [--log out.rlog]\n"
                "                   [--frames N] [--clip-seconds S] [--print-every N]\n"
                "                   [--preview PORT] [--preview-fps N]   (live view: http://<pi>:PORT/)\n"
@@ -215,7 +217,7 @@ int main(int argc, char** argv) {
   std::unique_ptr<IDetector> det;
   const cv::Size default_in(640, 640);
   if (args.detector == "hailo") {
-#ifdef RCWS_HAVE_HAILO
+#ifdef LOS_HAVE_HAILO
     det = make_hailo_detector(cfg.det, &err);
     if (!det) { std::cerr << "hailo: " << err << "\n"; return 1; }
 #else
@@ -326,7 +328,7 @@ int main(int argc, char** argv) {
   const bool want_view = args.preview_port > 0 || args.window;
   if (want_view) {
     if (args.window && !std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY")) {
-      std::cerr << "--window: no desktop session (DISPLAY unset). Over SSH run with: DISPLAY=:0 ./build/rcws_vision ...\n";
+      std::cerr << "--window: no desktop session (DISPLAY unset). Over SSH run with: DISPLAY=:0 ./build/los_vision ...\n";
       args.window = false;
     }
     const bool stack = args.preview_view == "stack";
@@ -335,7 +337,7 @@ int main(int argc, char** argv) {
     per.set_preview_capture(stack);
     if (preview.start(args.preview_port, args.window, cfg.rt.logger_cpu, &err)) {
       if (args.preview_port > 0) std::cerr << "web page: open http://<pi-address>:" << args.preview_port << "/ in a browser\n";
-      if (args.window) std::cerr << "preview: popup window 'RCWS Stage 1' on the Pi desktop\n";
+      if (args.window) std::cerr << "preview: popup window 'LOS Stage 1' on the Pi desktop\n";
     } else {
       std::cerr << "preview disabled: " << err << "\n";
     }
@@ -424,6 +426,7 @@ int main(int argc, char** argv) {
       else if (k == "ctl") {
         bool refused = false;
         if (const auto v = web::json_str(cmd, "posfb")) { args.posfb = *v == "on"; gain_dirty = true; }
+        if (const auto v = web::json_str(cmd, "pred")) { args.best_pred = *v == "on"; gain_dirty = true; }
         if (const auto v = web::json_str(cmd, "comp")) {
           const bool on = *v == "on";
           // a wrong sign would double the gimbal motion instead of removing it: only after Auto-tune
@@ -489,7 +492,7 @@ int main(int argc, char** argv) {
         const bool on = web::json_str(cmd, "value").value_or("") == "on";
         say = op.set_laser(on, tc) ? (on ? "Laser: ON" : "Laser: OFF") : "Laser rejected: clear E-STOP first";
       }
-      else if (k == "s2") {   // Stage 2 levelling (rcws5 firmware)
+      else if (k == "s2") {   // Stage 2 levelling (los5 firmware)
         const std::string a = web::json_str(cmd, "action").value_or("");
         const uint8_t c = a == "on" ? LINK_S2CMD_LEVEL_ON : a == "off" ? LINK_S2CMD_LEVEL_OFF : a == "restart" ? LINK_S2CMD_RESTART
                         : a == "imu_init" ? LINK_S2CMD_IMU_INIT : a == "auto_on" ? LINK_S2CMD_AUTO_ON : a == "auto_off" ? LINK_S2CMD_AUTO_OFF : 0;
@@ -726,7 +729,8 @@ int main(int argc, char** argv) {
           for (int i = 0; i < 2; ++i) {
             if (raw_ok) abs_trk[i].update(fr.view.t_sof_ns, raw_e[i] + goal_to_rad(gp[i], sg[i]), alpha, beta);
             if (!abs_trk[i].ok()) { *e_out[i] = 0; *r_out[i] = 0; continue; }
-            const int64_t t_use = t_arr + int64_t((comp_lag[i] + args.link_lead_ms * 1e-3) * 1e9);
+            const int64_t t_use = args.best_pred ? t_arr + int64_t((comp_lag[i] + args.link_lead_ms * 1e-3) * 1e9)
+                                                 : abs_trk[i].t_last();   // C1: no prediction past the last frame
             const double x = abs_trk[i].at(t_use, kFfDeadband, kFfMax, 0.25, 0.15);
             const double v = abs_trk[i].rate(t_now, kFfDeadband, kFfMax, 0.25);
             const double err = x - goal_to_rad(ga[i], sg[i]);
@@ -810,9 +814,9 @@ int main(int argc, char** argv) {
         gp = &gf;
         if (log.is_open() && (gain_dirty || k_moved)) {   // K actually in use (incl. latency schedule)
           char t[200];
-          std::snprintf(t, sizeof t, "t=%.3f gains k_pan %.2f k_tilt %.2f d %.1f db %.2f/%.2f hold %.0f lead %.0f comp %d ff %.0f sched %d near %.2f box %.1f aim %s posfb %d",
+          std::snprintf(t, sizeof t, "t=%.3f gains k_pan %.2f k_tilt %.2f d %.1f db %.2f/%.2f hold %.0f lead %.0f comp %d ff %.0f sched %d near %.2f box %.1f aim %s posfb %d pred %d",
                         now_ns() * 1e-9, k_eff[0], k_eff[1], d_eff, args.db_pan_deg, args.db_tilt_deg,
-                        args.hold_frac * 100.0, args.link_lead_ms, int(args.comp), ff_eff * 100.0, int(args.sched), near, box_deg, args.aim_best ? "best" : args.aim_raw ? "raw" : "filter", int(args.posfb && posfb_used));
+                        args.hold_frac * 100.0, args.link_lead_ms, int(args.comp), ff_eff * 100.0, int(args.sched), near, box_deg, args.aim_best ? "best" : args.aim_raw ? "raw" : "filter", int(args.posfb && posfb_used), int(args.best_pred));
           log.note(t);
         }
         gain_dirty = false;
@@ -1005,14 +1009,14 @@ int main(int argc, char** argv) {
             };
             std::snprintf(b, sizeof b,
                           "\"ctl\":{\"aim_raw\":%s,\"aim_best\":%s,\"comp\":%s,\"ff\":%.0f,\"sched\":%s,\"k_eff_pan\":%.2f,\"k_eff_tilt\":%.2f,\"pipe_ms\":%.1f,"
-                          "\"tau_ms\":%.1f,\"posfb\":%s,\"tune\":\"%s\",\"rms_pan\":%.3f,\"rms_tilt\":%.3f,\"near\":%.2f,\"box_deg\":%.1f,\"res\":[",
+                          "\"tau_ms\":%.1f,\"posfb\":%s,\"pred\":%s,\"tune\":\"%s\",\"rms_pan\":%.3f,\"rms_tilt\":%.3f,\"near\":%.2f,\"box_deg\":%.1f,\"res\":[",
                           args.aim_raw ? "true" : "false", args.aim_best ? "true" : "false", args.comp ? "true" : "false", args.ff * 100.0, args.sched ? "true" : "false", k_sent[0], k_sent[1],
-                          sched.pipe_s() * 1e3, sched.tau_s() * 1e3, posfb_used ? "true" : "false", tune_axis == 0 ? "pan" : tune_axis == 1 ? "tilt" : "idle",
+                          sched.pipe_s() * 1e3, sched.tau_s() * 1e3, posfb_used ? "true" : "false", args.best_pred ? "true" : "false", tune_axis == 0 ? "pan" : tune_axis == 1 ? "tilt" : "idle",
                           std::sqrt(ms_err[0]) * 180 / M_PI, std::sqrt(ms_err[1]) * 180 / M_PI, near, box_deg);
             j += b;
             j += res(tune_res[0]) + "," + res(tune_res[1]) + "]},";
           }
-          {   // Stage 2 (rcws5 firmware): levelling state, platform tilt, legs
+          {   // Stage 2 (los5 firmware): levelling state, platform tilt, legs
             const UartLink::S2View v = link.s2_last();
             if (v.valid && tw - v.t_rx < 1000000000LL) {
               static const char* const kS2State[] = {"OFF", "RECOVER", "RAMP_IN", "NEUTRAL", "RUN", "RAMP_OUT", "ESTOP"};

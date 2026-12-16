@@ -1,7 +1,7 @@
 /**
  * servo_bus.c — see servo_bus.h. Stage 2 build only.
  */
-#if defined(RCWS_STAGE2) && !defined(RCWS_HOST_TEST) && !defined(RCWS_SYSID)
+#if defined(LOS_STAGE2) && !defined(LOS_HOST_TEST) && !defined(LOS_SYSID)
 #include "servo_bus.h"
 
 #include "feetech_sts.h"

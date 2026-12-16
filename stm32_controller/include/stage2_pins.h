@@ -1,7 +1,7 @@
 /**
  * stage2_pins.h — Stage 2 (BNO085 IMU) pin / DMA / NVIC reservation for NUCLEO-F401RE.
  *
- * Single source of truth: docs/PINMAP.md. Used by the rcws5 build (-DRCWS_STAGE2): bno085.c.
+ * Single source of truth: docs/PINMAP.md. Used by the los5 build (-DLOS_STAGE2): bno085.c.
  *
  * Already taken by Stage 1 (do not reuse):
  *   PA9/PA10 USART1 servo bus (DMA2_S7), PC6/PC7 USART6 Pi link (DMA2_S1/S6),

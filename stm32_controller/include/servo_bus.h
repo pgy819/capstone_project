@@ -1,6 +1,6 @@
 /**
  * servo_bus.h — one servo-bus frame per 2 ms tick shared by Stage 1 (ID 1, 2) and Stage 2 (ID 3, 4, 5).
- * Stage 2 build only (RCWS_STAGE2). Called only from TIM2_IRQHandler.
+ * Stage 2 build only (LOS_STAGE2). Called only from TIM2_IRQHandler.
  *
  *   Bus_Begin()                         start of the tick
  *   Bus_Pos(id, pos, speed)             goal position (SYNC WRITE entry)

@@ -214,7 +214,7 @@ int STS_ParseReadReply(const uint8_t *rx, uint32_t n, uint8_t id, uint8_t addr, 
     return 0;
 }
 
-#ifndef RCWS_HOST_TEST
+#ifndef LOS_HOST_TEST
 /* ------------------------------------------------------------------------- */
 /* Target-only transport                                                     */
 /* ------------------------------------------------------------------------- */
@@ -393,4 +393,4 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
         STS_TxDoneHook();
     }
 }
-#endif /* RCWS_HOST_TEST */
+#endif /* LOS_HOST_TEST */

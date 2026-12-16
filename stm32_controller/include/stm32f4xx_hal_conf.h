@@ -1,5 +1,5 @@
 /**
- * stm32f4xx_hal_conf.h — Minimal HAL configuration for RCWS Stage 1 (NUCLEO-F401RE)
+ * stm32f4xx_hal_conf.h — Minimal HAL configuration for LOS Stage 1 (NUCLEO-F401RE)
  * Only the modules used by the firmware are enabled.
  */
 #ifndef __STM32F4xx_HAL_CONF_H

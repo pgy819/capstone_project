@@ -1,13 +1,13 @@
-# Stage 2 펌웨어 (env `rcws5`) — 수평 유지 3축, STM32 단독
+# Stage 2 펌웨어 (env `los5`) — 수평 유지 3축, STM32 단독
 
 Stage 1 추적과 같은 TIM2 500 Hz 틱, 같은 서보 버스에서 Stage 2(ID 3·4·5 + BNO085)를 돌린다. Pi 없이 동작한다. ESTOP(B1 또는 소프트웨어)이 걸리면 서보 5개 모두 토크를 끈다.
 배선은 `docs/PINMAP.md`를 따른다(I2C1 PB8/PB9, INT PB4, RST PB5, 3V3/GND, PS0·PS1 → GND). 주소는 0x4A/0x4B를 자동으로 찾는다(실기 보드는 0x4B).
 
 ```
-pio run -e rcws5 -t upload        # 기존 nucleo_f401re / sysid 빌드는 바뀌지 않음
-pio device monitor -e rcws5       # ST-LINK VCP 콘솔(115200, 입력 에코 on): help
+pio run -e los5 -t upload        # 기존 nucleo_f401re / sysid 빌드는 바뀌지 않음
+pio device monitor -e los5       # ST-LINK VCP 콘솔(115200, 입력 에코 on): help
 ```
-VS Code에서는 PlatformIO 사이드바 `rcws5 → General → Upload / Monitor`를 쓴다.
+VS Code에서는 PlatformIO 사이드바 `los5 → General → Upload / Monitor`를 쓴다.
 - 모니터는 하나만 연다(COM3). 두 개를 열면 "액세스 거부"가 난다.
 - 콘솔은 영문 입력(한/영 → A) 상태로 쓴다.
 
@@ -18,8 +18,8 @@ VS Code에서는 PlatformIO 사이드바 `rcws5 → General → Upload / Monitor
 | `src/bno085.c` | SH-2/SHTP: INT(EXTI4) → I2C DMA 헤더 → 본문 → 파싱 → 이중 버퍼. Game RV + 보정 자이로 200 Hz. 자동 복구(무응답 100 ms / I2C 오류 연속 20회 / 인터럽트 폭주) |
 | `src/servo_bus.c` | 틱당 DMA 프레임 1개로 Stage 1·2를 합침(SYNC WRITE 5대 43 B + 상태 READ 8 B). 토크 프레임이 위치보다 우선 |
 | `src/stage2.c` | 상태기계, 서보 상태 감시, VCP 콘솔, 계단 시험 기록, 플래시 기록(섹터 7), 멈춤 기록(SRAM 0x20010000) |
-| `main.c` | `RCWS_STAGE2`일 때만: Stage 1 버스 쓰기를 composer로, TIM2에서 `Stage2_Tick`, 메인 루프에서 `Stage2_Poll`, HardFault 기록 |
-| `../tools/s2_autotune.py` | 자동 튜닝·기록(PlatformIO 작업 `S2 autotune` / `S2 step check` / `S2 record 30 s`. 사이드바에 안 보이면 Core CLI에서 `pio run -e rcws5 -t s2record`) |
+| `main.c` | `LOS_STAGE2`일 때만: Stage 1 버스 쓰기를 composer로, TIM2에서 `Stage2_Tick`, 메인 루프에서 `Stage2_Poll`, HardFault 기록 |
+| `../tools/s2_autotune.py` | 자동 튜닝·기록(PlatformIO 작업 `S2 autotune` / `S2 step check` / `S2 record 30 s`. 사이드바에 안 보이면 Core CLI에서 `pio run -e los5 -t s2record`) |
 
 상태: OFF → RECOVER(goal = 현재 위치, 토크 on) → RAMP_IN(30°/s로 중립) → NEUTRAL ⇄ RUN → RAMP_OUT → OFF, 그리고 ESTOP.
 - **부팅하면 NEUTRAL까지만 간다.** RUN은 `s2 level on`으로 들어간다.
@@ -34,7 +34,7 @@ VS Code에서는 PlatformIO 사이드바 `rcws5 → General → Upload / Monitor
    - 기대 출력은 tilted ≈ (+각도, 0)이다.
    - 반대쪽을 들면 수평 유지가 반대로 움직인다(양의 되먹임).
    - 든 방향이 ID3 축에서 조금 벗어난 만큼은 5단계의 축 정렬이 측정해서 보정한다.
-5. **자동 튜닝:** 모니터를 닫고 `rcws5 → Custom → S2 autotune`을 실행한다. 베이스는 움직이지 않게 두고, 손은 B1 가까이에 둔다. 약 4분 걸린다.
+5. **자동 튜닝:** 모니터를 닫고 `los5 → Custom → S2 autotune`을 실행한다. 베이스는 움직이지 않게 두고, 손은 B1 가까이에 둔다. 약 4분 걸린다.
    - 0) 축 정렬: 롤/피치 계단 응답의 첫 움직임 방향을 재서 `s2 cal yaw`로 맞춘다.
    - A) Ki 스윕 → B) Kd 스윕 → C) Kp 스윕. 각 스윕은 오버슈트 25 % 초과 또는 진동 3회 이상이 나오는 첫 값에서 멈춘다.
    - D) 롤/피치 × ±3°로 검증한다. 통과하면 `s2 gains`와 `s2 save`까지 자동으로 한다.
@@ -104,7 +104,7 @@ VS Code에서는 PlatformIO 사이드바 `rcws5 → General → Upload / Monitor
 - 높이(heave) 제어: 범위가 ±3 mm이고 IMU만으로는 높이를 잴 수 없어서 하지 않기로 했다(2026-11-30).
 
 ## 시험
-- 호스트: `cd tests && cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c ../src/bno085.c -lm -o test_stage2 && ./test_stage2`
+- 호스트: `cd tests && cc -std=c99 -O2 -Wall -Wextra -DLOS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c ../src/bno085.c -lm -o test_stage2 && ./test_stage2`
   - IK: `s2_golden.h`(183자세) 대비 최대 0.00002°
   - 장착 보정: 무작위 50회 복원
   - 폐루프: 8°/−5° 계단 → 잔여 0.14°(데드밴드)

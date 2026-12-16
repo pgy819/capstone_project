@@ -10,11 +10,11 @@
  *    only writes to the bus, so the laser took D2. With the laser there:
  *      - env nucleo_f401re (Stage 1): laser ON, bus TX-only, no servo reads (boot self-check skipped,
  *        first 5 s slow move to home).
- *      - env rcws5 (Stage 1 + Stage 2): NO laser. Stage 2 needs bus reads every tick (status block
+ *      - env los5 (Stage 1 + Stage 2): NO laser. Stage 2 needs bus reads every tick (status block
  *        round-robin, present positions at start), so D2 stays USART1_RX exactly as Stage 2 was
- *        verified. Wire the adapter RX to D2 for rcws5.
+ *        verified. Wire the adapter RX to D2 for los5.
  *      - env sysid: no laser (reads needed).
- *  D7 = PA8 (or D6 = PB10): free pin. The laser works in every build including rcws5, and the bus
+ *  D7 = PA8 (or D6 = PB10): free pin. The laser works in every build including los5, and the bus
  *    keeps its RX: one wiring for Stage 1 and Stage 2 together (recommended for the 5-axis demo).
  *
  * HW-493 "S" -> pin, "-" -> GND (middle pin N/C). Its own 91 ohm resistor limits the diode
@@ -52,24 +52,24 @@
 #endif
 
 /* Which builds drive the laser. A build that needs bus reads never gives PA10 to the laser. */
-#if !defined(RCWS_SYSID) && !defined(RCWS_NO_LASER)
-#if !(defined(RCWS_STAGE2) && LASER_ON_BUS_RX)
-#define RCWS_LASER 1
+#if !defined(LOS_SYSID) && !defined(LOS_NO_LASER)
+#if !(defined(LOS_STAGE2) && LASER_ON_BUS_RX)
+#define LOS_LASER 1
 #endif
 #endif
 
-#if defined(RCWS_LASER) && LASER_ON_BUS_RX
-#define RCWS_BUS_HAS_RX   0
+#if defined(LOS_LASER) && LASER_ON_BUS_RX
+#define LOS_BUS_HAS_RX   0
 #define STS_BUS_PINS      (GPIO_PIN_9)                  /* PA9 TX only, PA10 = laser */
 #else
-#define RCWS_BUS_HAS_RX   1
+#define LOS_BUS_HAS_RX   1
 #define STS_BUS_PINS      (GPIO_PIN_9 | GPIO_PIN_10)    /* PA9 TX / PA10 RX */
 #endif
 
 /** One store to BSRR: atomic, ISR-safe, no read-modify-write. No-op in builds without the laser. */
 static inline void Laser_Write(uint8_t on)
 {
-#ifdef RCWS_LASER
+#ifdef LOS_LASER
     LASER_PORT->BSRR = on ? (uint32_t)LASER_PIN : ((uint32_t)LASER_PIN << 16);
 #else
     (void)on;

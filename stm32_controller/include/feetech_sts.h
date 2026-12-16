@@ -7,14 +7,14 @@
  *         idle); still driven, harmless when not connected.
  * IDs   : team assignment, Pan = 2, Tilt = 1.
  *
- * Define RCWS_HOST_TEST to build only the pure packet builders on a PC.
+ * Define LOS_HOST_TEST to build only the pure packet builders on a PC.
  */
 #ifndef FEETECH_STS_H
 #define FEETECH_STS_H
 
 #include <stdint.h>
 
-#ifndef RCWS_HOST_TEST
+#ifndef LOS_HOST_TEST
 #include "stm32f4xx_hal.h"
 #endif
 
@@ -102,7 +102,7 @@ uint8_t STS_BuildRead(uint8_t *buf, uint8_t id, uint8_t addr, uint8_t count);
 int STS_ParseReadReply(const uint8_t *rx, uint32_t n, uint8_t id, uint8_t addr, uint8_t count,
                        uint8_t *out, uint8_t *err);
 
-#ifndef RCWS_HOST_TEST
+#ifndef LOS_HOST_TEST
 extern UART_HandleTypeDef huart1;
 #define STS_HUART               huart1
 #define STS_USART               USART1

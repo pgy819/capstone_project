@@ -1,4 +1,4 @@
-# PlatformIO custom targets for env rcws5 (VS Code: PlatformIO > PROJECT TASKS > rcws5 > Custom).
+# PlatformIO custom targets for env los5 (VS Code: PlatformIO > PROJECT TASKS > los5 > Custom).
 # Close the serial monitor first: the script needs the ST-LINK VCP port.
 Import("env")  # noqa: F821
 import os

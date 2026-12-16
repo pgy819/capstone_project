@@ -132,7 +132,7 @@ int16_t SysId_Profile(uint8_t prof, uint32_t k, uint8_t *done)
     }
 }
 
-#if defined(RCWS_SYSID) && !defined(RCWS_HOST_TEST)
+#if defined(LOS_SYSID) && !defined(LOS_HOST_TEST)
 /* ------------------------------------------------------------------------- */
 /* Target (only in the sysid build: the tracking firmware keeps the weak no-op hook)          */
 /* ------------------------------------------------------------------------- */
@@ -281,7 +281,7 @@ void SysId_Init(void)
     HAL_Delay(d * 1000u / MOVE_SPEED + 500u);
 
     s_armed = 1u;
-    vcp_text("# RCWS sysid mode. p/t axis, S step, R prbs, C chirp, M speed, X stop. B1 = ESTOP\r\n");
+    vcp_text("# LOS sysid mode. p/t axis, S step, R prbs, C chirp, M speed, X stop. B1 = ESTOP\r\n");
 }
 
 static void push_record(uint32_t t_tick, int16_t u, Meas_t m, uint8_t flags)
@@ -560,4 +560,4 @@ void SysId_Poll(void)
         s_tail = tail + n;
     }
 }
-#endif /* RCWS_SYSID && !RCWS_HOST_TEST */
+#endif /* LOS_SYSID && !LOS_HOST_TEST */

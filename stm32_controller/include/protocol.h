@@ -9,7 +9,7 @@
  * The decoded AIM frame is handed to TIM2_IRQHandler through g_vision_pkt + g_new_pkt_flag
  * (written in a critical section, latest frame wins).
  *
- * Define RCWS_HOST_TEST to build the pure parser on a PC.
+ * Define LOS_HOST_TEST to build the pure parser on a PC.
  */
 #ifndef PROTOCOL_H
 #define PROTOCOL_H
@@ -18,7 +18,7 @@
 
 #include "link_proto.h"
 
-#ifndef RCWS_HOST_TEST
+#ifndef LOS_HOST_TEST
 #include "stm32f4xx_hal.h"
 #endif
 
@@ -70,7 +70,7 @@ void Protocol_Reset(void);
 /** Feed one received byte. */
 void Protocol_ParseByte(uint8_t b);
 
-#ifndef RCWS_HOST_TEST
+#ifndef LOS_HOST_TEST
 /** Start circular DMA reception into dma_rx_buf (huart = Pi link, USART6). */
 HAL_StatusTypeDef Protocol_StartRx(UART_HandleTypeDef *huart);
 
@@ -83,7 +83,7 @@ void Protocol_RequestRxRestart(void);
 /** Non-blocking uplink STATUS frame (thread mode). Skipped while the previous one is in flight. */
 void Protocol_SendStatus(const LinkStatus_t *s);
 void Protocol_SendPos(const LinkPos_t *p);   /* uplink POS frame (measured servo positions) */
-void Protocol_SendS2(const LinkS2_t *p);      /* uplink Stage 2 state (rcws5) */
+void Protocol_SendS2(const LinkS2_t *p);      /* uplink Stage 2 state (los5) */
 void Protocol_SendS2Legs(const LinkS2Legs_t *p);
 #else
 /** Host test helper: returns 1 and pops the packet if g_new_pkt_flag was set. */

@@ -4,13 +4,13 @@ STM32 한 장이 Stage 1(Pan/Tilt 추적 구동)과 Stage 2(3-RRS 수평 유지)
 
 | env | 올라가는 것 | 쓰는 때 |
 |---|---|---|
-| `rcws5` | Stage 1 추적 + Stage 2 수평 유지 (서보 ID 1~5, BNO085) | **5축 전체 운용** |
+| `los5` | Stage 1 추적 + Stage 2 수평 유지 (서보 ID 1~5, BNO085) | **5축 전체 운용** |
 | `nucleo_f401re` | Stage 1 추적만 (서보 ID 1·2), HW-493 레이저 D2 | 상단부만 시험할 때 |
 | `sysid` | 서보 시스템 식별 시험 모드 (계단·PRBS·처프 → PC 기록) | 게인 설계용 실측 |
 
 ```
-pio run -e rcws5 -t upload
-pio device monitor -e rcws5        # ST-LINK VCP 콘솔 115200: help
+pio run -e los5 -t upload
+pio device monitor -e los5        # ST-LINK VCP 콘솔 115200: help
 ```
 
 배선·핀은 [`../docs/PINMAP.md`](../docs/PINMAP.md) 한 곳에만 적습니다.
@@ -44,7 +44,7 @@ pio device monitor -e rcws5        # ST-LINK VCP 콘솔 115200: help
 ## 최근 변경 (12월)
 - 발진 감시(`Guard_OscStep`), 속도·가속 제한 강화, 데드밴드 히스테리시스.
 - 패킷 v2 플래그 `RATE_FF`(표적 속도 피드포워드), `SELF_COMP`(도착 뒤 자기 움직임 제거).
-- `nucleo_f401re` env: 틱마다 서보 실제 위치를 읽어 Pi로 보냄(POS 프레임 100 Hz). `rcws5`에서는 Stage 2가 읽기 슬롯을 쓰므로 꺼져 있음.
+- `nucleo_f401re` env: 틱마다 서보 실제 위치를 읽어 Pi로 보냄(POS 프레임 100 Hz). `los5`에서는 Stage 2가 읽기 슬롯을 쓰므로 꺼져 있음.
 - Stage 2 다시 보정·자동 튜닝(Stage 1을 올린 상태): kp 0.100, ki 5.6, kd 0.004.
 - 실기 확인 전(`s2-web` 브랜치): 하단부 상태 상향 프레임, 웹에서 수평 유지 켜기/끄기, IMU 끊김 자동 재개.
 
@@ -52,7 +52,7 @@ pio device monitor -e rcws5        # ST-LINK VCP 콘솔 115200: help
 
 ```bash
 cd tests
-cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_guard.c  ../src/servo_guard.c ../src/feetech_sts.c -lm -o test_guard  && ./test_guard
-cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_link.c   ../src/link_proto.c ../src/protocol.c -o test_link && ./test_link
-cc -std=c99 -O2 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c ../src/bno085.c -lm -o test_stage2 && ./test_stage2
+cc -std=c99 -O2 -Wall -Wextra -DLOS_HOST_TEST -I../include test_guard.c  ../src/servo_guard.c ../src/feetech_sts.c -lm -o test_guard  && ./test_guard
+cc -std=c99 -O2 -Wall -Wextra -DLOS_HOST_TEST -I../include test_link.c   ../src/link_proto.c ../src/protocol.c -o test_link && ./test_link
+cc -std=c99 -O2 -Wall -Wextra -DLOS_HOST_TEST -I../include test_stage2.c ../src/stage2_kin.c ../src/feetech_sts.c ../src/bno085.c -lm -o test_stage2 && ./test_stage2
 ```

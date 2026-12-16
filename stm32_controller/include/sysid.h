@@ -58,7 +58,7 @@ enum {
     SYSID_PROF_CHIRP = 3,
 };
 
-/* Pure helpers (host-testable with RCWS_HOST_TEST) */
+/* Pure helpers (host-testable with LOS_HOST_TEST) */
 int16_t  SysId_DecodeSigned15(uint16_t raw);            /* STS sign-magnitude (bit 15) */
 uint8_t  SysId_BuildRead(uint8_t *buf, uint8_t id, uint8_t addr, uint8_t len);   /* 8 bytes */
 /** Find a valid status packet from `id` in buf; copies its data bytes into out (len n). */
@@ -66,7 +66,7 @@ int      SysId_ParseStatus(const uint8_t *buf, uint16_t size, uint8_t id, uint8_
 /** Excitation in counts relative to centre at tick k (500 Hz). *done set when finished. */
 int16_t  SysId_Profile(uint8_t prof, uint32_t k, uint8_t *done);
 
-#if defined(RCWS_SYSID) && !defined(RCWS_HOST_TEST)
+#if defined(LOS_SYSID) && !defined(LOS_HOST_TEST)
 void SysId_Init(void);     /* thread mode, after peripherals are initialised, before TIM2 starts */
 void SysId_Tick(void);     /* TIM2 ISR, 500 Hz */
 void SysId_Poll(void);     /* main loop: VCP commands in, records out */

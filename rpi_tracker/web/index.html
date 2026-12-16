@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>RCWS Control</title>
+<title>LOS Control</title>
 <script>
 /* theme before first paint: saved choice, else the OS preference */
 (function () {
   let t = null;
-  try { t = localStorage.getItem("rcws-theme"); } catch (e) {}
+  try { t = localStorage.getItem("los-theme"); } catch (e) {}
   if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   document.documentElement.dataset.theme = t;
 })();
@@ -201,7 +201,7 @@ details.adv[open] summary::before { transform: rotate(90deg); }
 </head>
 <body>
 <header>
-  <div class="brand"><b>RCWS</b><span>2-axis visual servo · Stage 1</span></div>
+  <div class="brand"><b>LOS</b><span>2-axis visual servo · Stage 1</span></div>
   <span class="badge" id="b-conn" title="Web link and STM32 link"><i></i><span>Connecting…</span></span>
   <span class="badge" id="b-guard" title="STM32 safety state"><i></i><span>STM32 –</span></span>
   <span class="spacer"></span>
@@ -294,6 +294,7 @@ details.adv[open] summary::before { transform: rotate(90deg); }
       <p class="sub" id="ct-res" style="margin:8px 0 4px">Not tuned yet</p>
       <div class="line"><span class="k">Aim from</span><div class="seg" id="ct-aim"><button data-v="best">Best</button></div></div>
       <div class="line"><span class="k">Measured servo position <span class="sub" id="ct-posfb-s">–</span></span><button class="toggle g" id="ct-posfb" aria-label="Measured servo position" title="Best: gimbal angle from the servo encoders (POS frames) instead of goal + assumed lag"></button></div>
+      <div class="line"><span class="k">Best: predict ahead <span class="sub" id="ct-pred-s">–</span></span><button class="toggle g" id="ct-pred" aria-label="Best prediction" title="Best: predict the bearing to (arrival + servo lag). Off = aim at the last measured bearing (C1 in the compensation study)"></button></div>
       <div class="line"><span class="k">Delay compensation <span class="sub" id="ct-comp-s">off</span></span><button class="toggle g" id="ct-comp" aria-label="Delay compensation" title="Removes the gimbal's own motion from the delayed camera error (stops running past a target)"></button></div>
       <div class="line"><span class="k">Latency schedule <span class="sub" id="ct-sched-s">–</span></span><button class="toggle g" id="ct-sched" aria-label="Latency schedule" title="Lowers K when the vision gets slower (keeps K x delay constant)"></button></div>
       <div class="slider"><div class="t"><span>Feed-forward <span class="sub">(target speed, 0 = off)</span></span><b><span id="ct-ff-v">–</span><small>%</small></b></div><input type="range" id="ct-ff" min="0" max="100" step="10" aria-label="Feed-forward"></div>
@@ -379,7 +380,7 @@ function paintTheme() {
 $("theme").onclick = () => {
   const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = t;
-  try { localStorage.setItem("rcws-theme", t); } catch (e) {}
+  try { localStorage.setItem("los-theme", t); } catch (e) {}
   paintTheme();
 };
 paintTheme();
@@ -539,6 +540,8 @@ function onStatus(s) {
     const aimNow = c.aim_best ? "best" : c.aim_raw ? "raw" : "filter";
     document.querySelectorAll("#ct-aim button").forEach((b) => b.classList.toggle("on", b.dataset.v === aimNow));
     $("ct-posfb").classList.toggle("on", !!c.posfb);
+    $("ct-pred").classList.toggle("on", c.pred !== false);
+    $("ct-pred-s").textContent = c.pred === false ? "off (C1)" : "on";
     $("ct-posfb-s").textContent = c.posfb ? "in use" : "off / no data";
     $("ct-comp").classList.toggle("on", !!c.comp);
     $("ct-comp-s").textContent = c.comp ? "on" : "off";
@@ -622,7 +625,7 @@ function renderCands(s) {
 
 /* ---------- low-confidence prompt: tracking always starts; ask ONCE per target ---------- */
 let askThr = 6;   // seconds of tracking one object before asking (team rule)
-try { const v = parseFloat(localStorage.getItem("rcws-ask-s")); if (v >= 2) askThr = v; } catch (e) {}
+try { const v = parseFloat(localStorage.getItem("los-ask-s")); if (v >= 2) askThr = v; } catch (e) {}
 const asked = new Set(), kept = new Set();
 let lowSince = 0, lowId = -1, promptId = -1;
 function onCapture(c, live) {            // server capture event = a new lock: log only, no question
@@ -668,7 +671,7 @@ $("ask-thr").value = askThr; $("ask-thr-v").textContent = fmt(askThr, 0);
 $("ask-thr").addEventListener("input", () => { $("ask-thr-v").textContent = fmt(+$("ask-thr").value, 0); });
 $("ask-thr").addEventListener("change", () => {
   askThr = +$("ask-thr").value;
-  try { localStorage.setItem("rcws-ask-s", String(askThr)); } catch (e) {}
+  try { localStorage.setItem("los-ask-s", String(askThr)); } catch (e) {}
   addRow("done", "SET", `Ask to stop after ${fmt(askThr, 0)} s of tracking (this browser)`);
 });
 
@@ -737,6 +740,7 @@ document.querySelectorAll("#ct-aim button").forEach((b) => b.onclick = () => {
   if (b.dataset.v === "best") o.preset = "best";   // Best also loads its gains (K 6, FF 30 %, D 3, hold 0)
   cmd(o, `Aim from ${b.textContent}`, (s) => s && s.ctl && (b.dataset.v === "best" ? !!s.ctl.aim_best : b.dataset.v === "raw" ? !!s.ctl.aim_raw && !s.ctl.aim_best : !s.ctl.aim_raw && !s.ctl.aim_best));
 });
+$("ct-pred").onclick = () => { const on = !(st && st.ctl && st.ctl.pred !== false); cmd({ cmd: "ctl", pred: on ? "on" : "off" }, on ? "Best prediction on" : "Best prediction off (C1)", (s) => s && s.ctl && (s.ctl.pred !== false) === on); };
 $("ct-posfb").onclick = () => { const on = !(st && st.ctl && st.ctl.posfb); cmd({ cmd: "ctl", posfb: on ? "on" : "off" }, on ? "Measured position on" : "Measured position off", (s) => s && s.ctl && !!s.ctl.posfb === on); };
 $("ct-comp").onclick = () => { const on = !(st && st.ctl && st.ctl.comp); cmd({ cmd: "ctl", comp: on ? "on" : "off" }, on ? "Compensation on" : "Compensation off", (s) => s && s.ctl && !!s.ctl.comp === on); };
 $("ct-sched").onclick = () => { const on = !(st && st.ctl && st.ctl.sched); cmd({ cmd: "ctl", sched: on ? "on" : "off" }, on ? "Latency schedule on" : "Latency schedule off", (s) => s && s.ctl && !!s.ctl.sched === on); };

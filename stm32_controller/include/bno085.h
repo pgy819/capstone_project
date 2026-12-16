@@ -12,7 +12,7 @@
  * Init (blocking, thread mode, before TIM2 starts): bus recovery, hard reset via RST, drain the
  * start-up advertisement, enable the two reports, wait for the first Game RV.
  *
- * Define RCWS_HOST_TEST to build only the pure SHTP parser / command builder.
+ * Define LOS_HOST_TEST to build only the pure SHTP parser / command builder.
  */
 #ifndef BNO085_H
 #define BNO085_H
@@ -50,7 +50,7 @@ uint8_t Bno_ParsePacket(const uint8_t *pkt, uint16_t n, BnoParse_t *p);
 /** Pure: Set Feature command packet (SHTP header + 17 B) into buf[21]. Returns 21. */
 uint8_t Bno_BuildSetFeature(uint8_t *buf, uint8_t seq, uint8_t report_id, uint32_t interval_us);
 
-#if defined(RCWS_STAGE2) && !defined(RCWS_HOST_TEST)
+#if defined(LOS_STAGE2) && !defined(LOS_HOST_TEST)
 typedef struct {
     uint32_t packets, grv, gyro, i2c_err, restarts, cont_skipped;
     uint32_t recoveries, recover_fail, hub_resets;   /* automatic re-inits (Bno_Poll); hub 'reset complete' seen */

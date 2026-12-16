@@ -1,6 +1,6 @@
 /*
  * Host tests for servo_guard.c (motion shaping, safety supervisor) and the STS packet builders.
- *   cc -std=c99 -Wall -Wextra -DRCWS_HOST_TEST -I../include test_guard.c ../src/servo_guard.c ../src/feetech_sts.c -lm -o test_guard && ./test_guard
+ *   cc -std=c99 -Wall -Wextra -DLOS_HOST_TEST -I../include test_guard.c ../src/servo_guard.c ../src/feetech_sts.c -lm -o test_guard && ./test_guard
  */
 #include <math.h>
 #include <stdio.h>

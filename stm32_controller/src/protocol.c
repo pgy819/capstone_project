@@ -5,7 +5,7 @@
 
 #include <stdlib.h>
 
-#ifdef RCWS_HOST_TEST
+#ifdef LOS_HOST_TEST
 #define __disable_irq() ((void)0)
 #define __enable_irq()  ((void)0)
 #endif
@@ -67,7 +67,7 @@ void Protocol_ParseByte(uint8_t b)
         return;
     }
     LinkS2Cmd_t c2;
-    if (Link_DecodeS2Cmd(f, &c2)) {          /* Stage 2 on/off from the web page (rcws5; ignored otherwise) */
+    if (Link_DecodeS2Cmd(f, &c2)) {          /* Stage 2 on/off from the web page (los5; ignored otherwise) */
         g_s2_cmd = c2.cmd;
         return;
     }
@@ -92,7 +92,7 @@ void Protocol_ParseByte(uint8_t b)
     g_proto_ok_count++;
 }
 
-#ifndef RCWS_HOST_TEST
+#ifndef LOS_HOST_TEST
 /* ------------------------------------------------------------------------- */
 /* DMA ring-buffer front end (target only)                                   */
 /* ------------------------------------------------------------------------- */

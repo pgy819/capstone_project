@@ -65,7 +65,7 @@
  *   12 reads_ok u8, 13 reads_fail u8 (wrap)   14 crc16
  *    The bus READ is appended to the per-tick SYNC WRITE, alternating Pan / Tilt (250 Hz each).
  *
- *  Stage 2 (12-10, env rcws5 only):
+ *  Stage 2 (12-10, env los5 only):
  *   Uplink S2 (0x84), 10 Hz: 3 state | fault<<4, 4 flags (bit0 level on, bit1 IMU fresh, bit2 hold,
  *     bit3 saturated, bit4 base beyond 20 deg, bit5 waiting for the IMU), 5 imu_drops u8 (auto
  *     resumes since boot), 6 tilt_r, 8 tilt_p, 10 u_r, 12 u_p  [i16, 0.01 deg]   14 crc
@@ -96,7 +96,7 @@ extern "C" {
 #define LINK_TYPE_STATUS      0x81u
 #define LINK_TYPE_GAIN        0x22u
 #define LINK_TYPE_POS         0x83u   /* uplink: measured servo positions (12-09) */
-#define LINK_TYPE_S2          0x84u   /* uplink: Stage 2 levelling state (12-10, env rcws5) */
+#define LINK_TYPE_S2          0x84u   /* uplink: Stage 2 levelling state (12-10, env los5) */
 #define LINK_TYPE_S2LEGS      0x85u   /* uplink: Stage 2 leg servo status (12-10) */
 #define LINK_TYPE_S2CMD       0x23u   /* downlink: Stage 2 command (12-10) */
 #define LINK_S2CMD_LEVEL_ON   1u

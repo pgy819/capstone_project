@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace rcws {
+namespace los {
 
 // goal counts (STATUS) -> gimbal angle [rad], +right / +up. STM32: DIR_PAN +1 (goal up = right),
 // DIR_TILT +1 with the tilt error negated (goal up = camera down).
@@ -127,6 +127,7 @@ class AbsTrack {
  public:
   void reset() { init_ = false; }
   bool ok() const { return init_; }
+  int64_t t_last() const { return t_; }   // time of the last update (C1: aim at it, no prediction)
   void update(int64_t t_ns, double z, double alpha, double beta);
   // rate used for prediction / feed-forward: 0 below v_db, clamped to +-v_max, 0 when stale
   double rate(int64_t now_ns, double v_db, double v_max, double max_age_s) const;
@@ -155,4 +156,4 @@ class LatencySched {
   double ema_ = 0, ref_ = 0, rest_ = 0.03;
 };
 
-}  // namespace rcws
+}  // namespace los
