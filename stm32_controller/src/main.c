@@ -1,5 +1,5 @@
 /**
- * main.c — RCWS Stage 1: 500 Hz 2-axis visual-servoing firmware (NUCLEO-F401RE)
+ * main.c — LOS Stage 1: 500 Hz 2-axis visual-servoing firmware (NUCLEO-F401RE)
  *
  *  Clock  : HSI 16 MHz -> PLL -> SYSCLK 84 MHz (APB1 42 MHz / TIM 84 MHz, APB2 84 MHz)
  *  Pin map inherited from the team firmware (hyunjinscode ball5_2_best.ino):
@@ -13,11 +13,11 @@
  *  PC13   : B1 — held at boot: servo ID commissioning; pressed while running: EMERGENCY STOP
  *           (torque off, latched until the black RESET button)
  *  TIM2   : 500 Hz (PSC 83, ARR 1999) -> PD servo loop inside TIM2_IRQHandler
- *  Build env "sysid" (-DRCWS_SYSID): servo identification test mode instead (see sysid.h)
+ *  Build env "sysid" (-DLOS_SYSID): servo identification test mode instead (see sysid.h)
  *
  *  NVIC priorities (group 4): USART1/DMA2_S7 (bus) = 1, TIM2 = 2, USART6/DMA2_S1/DMA2_S6 (Pi) = 3,
  *  SysTick = 15
- *  Env rcws5 (-DRCWS_STAGE2) adds Stage 2 (stage2.h): I2C1 PB8/PB9 + DMA1_S0, EXTI4 PB4, RST PB5
+ *  Env los5 (-DLOS_STAGE2) adds Stage 2 (stage2.h): I2C1 PB8/PB9 + DMA1_S0, EXTI4 PB4, RST PB5
  *  (docs/PINMAP.md) at priority 4, USART2 console RX at 5; servo IDs 3, 4, 5 on the same bus.
  */
 #include "stm32f4xx_hal.h"
@@ -26,17 +26,17 @@
 #include "servo_guard.h"
 #include "laser.h"
 #include <string.h>
-#ifdef RCWS_SYSID
+#ifdef LOS_SYSID
 #include "sysid.h"
 #endif
-#ifdef RCWS_STAGE2
-/* 5-axis build (env rcws5): Stage 2 levelling (ID 3, 4, 5 + BNO085) shares TIM2 and the servo bus.
+#ifdef LOS_STAGE2
+/* 5-axis build (env los5): Stage 2 levelling (ID 3, 4, 5 + BNO085) shares TIM2 and the servo bus.
    Stage 1 writes go through the per-tick bus composer so both stages leave in one DMA frame. */
 #include "servo_bus.h"
 #include "stage2.h"
 #define S1_SYNC_POS(p, ps, t, ts) do { Bus_Pos(STS_PAN_ID, (p), (ps)); Bus_Pos(STS_TILT_ID, (t), (ts)); } while (0)
 #define S1_SYNC_TORQUE(en)        do { Bus_Torque(STS_PAN_ID, (en)); Bus_Torque(STS_TILT_ID, (en)); } while (0)
-#elif !defined(RCWS_SYSID)
+#elif !defined(LOS_SYSID)
 /* Stage 1 build (12-09): the per-tick SYNC WRITE carries one READ of Present Position, alternating
    Pan / Tilt, so the Pi gets the MEASURED gimbal angle (uplink POS frame) instead of assuming
    "goal + servo lag". See S1_WritePosRead below. */
@@ -49,8 +49,8 @@ static void S1_WritePosRead(uint16_t pan, uint16_t pan_spd, uint16_t tilt, uint1
 #define S1_SYNC_TORQUE(en)        STS_SyncWrite_Torque(en)
 #endif
 
-#ifndef RCWS_VCP_BAUD
-#define RCWS_VCP_BAUD 115200u   /* sysid env: 921600 */
+#ifndef LOS_VCP_BAUD
+#define LOS_VCP_BAUD 115200u   /* sysid env: 921600 */
 #endif
 
 /* ------------------------------------------------------------------------- */
@@ -122,7 +122,7 @@ DMA_HandleTypeDef  hdma_usart6_rx;
 DMA_HandleTypeDef  hdma_usart6_tx;
 TIM_HandleTypeDef  htim2;
 
-#ifndef RCWS_SYSID
+#ifndef LOS_SYSID
 /* ------------------------------------------------------------------------- */
 /* Servo-loop state (owned by TIM2_IRQHandler)                               */
 /* ------------------------------------------------------------------------- */
@@ -185,7 +185,7 @@ static void MX_USART1_UART_Init(void);
 static void MX_USART2_UART_Init(void);
 static void MX_USART6_UART_Init(void);
 static void MX_TIM2_Init(void);
-#ifndef RCWS_SYSID
+#ifndef LOS_SYSID
 static void Commissioning_CheckAndRun(void);
 static void Servo_ControlStep(void);
 static void Led_Task(void);
@@ -194,7 +194,7 @@ static void Status_Task(void);
 /* unused when the boot self-check is compiled out (laser on PA10, laser.h) */
 static size_t put_str(char *b, size_t n, const char *s) __attribute__((unused));
 static size_t put_u16(char *b, size_t n, uint16_t v) __attribute__((unused));
-#if RCWS_BUS_HAS_RX
+#if LOS_BUS_HAS_RX
 static void Bus_Diagnose(void);
 static uint8_t Bus_BootPingPolled(uint16_t *pan, uint16_t *tilt);
 #endif
@@ -227,7 +227,7 @@ int main(void)
     (void)USART1->SR;
     (void)USART1->DR;
 
-#ifdef RCWS_SYSID
+#ifdef LOS_SYSID
     /* System-identification test mode: no vision link, PC drives the excitation over the VCP. */
     SysId_Init();
     if (HAL_TIM_Base_Start_IT(&htim2) != HAL_OK) {
@@ -237,7 +237,7 @@ int main(void)
         SysId_Poll();
     }
 #else
-    static const char banner[] = "\r\nRCWS Stage1 FW: 500Hz 2-axis visual servo\r\n";
+    static const char banner[] = "\r\nLOS Stage1 FW: 500Hz 2-axis visual servo\r\n";
     (void)HAL_UART_Transmit(&huart2, (uint8_t *)banner, (uint16_t)(sizeof(banner) - 1u), 50u);
     if (mode_st != HAL_OK) {
         static const char m[] = "warning: position-mode write failed on the servo bus\r\n";
@@ -247,7 +247,7 @@ int main(void)
     /* PC13 held at boot -> rename servo ID 1 -> 2 = Pan (blocking, before TIM2 starts). */
     Commissioning_CheckAndRun();
 
-#if RCWS_BUS_HAS_RX
+#if LOS_BUS_HAS_RX
     /* Self-check: does each ID answer? (reported in every uplink STATUS, shown on the web page) */
     {
         uint16_t p0 = 0u, t0 = 0u;
@@ -306,7 +306,7 @@ int main(void)
     Guard_OscInit(&osc_tilt);
     Guard_Init(&g_guard);
 
-#ifdef RCWS_STAGE2
+#ifdef LOS_STAGE2
     Stage2_Init();          /* legs: torque on at the present position; BNO085 reset + reports (<= ~2 s) */
 #endif
 
@@ -331,7 +331,7 @@ int main(void)
         }
         Status_Task();      /* 50 Hz uplink */
         Led_Task();
-#ifdef RCWS_STAGE2
+#ifdef LOS_STAGE2
         Stage2_Poll();      /* IMU watchdog, VCP console, calibration capture */
         if (g_s2_cmd) {     /* web page: levelling on / off / restart (Pi link S2CMD frame) */
             const uint8_t c = g_s2_cmd;
@@ -343,7 +343,7 @@ int main(void)
 #endif
 }
 
-#ifndef RCWS_SYSID
+#ifndef LOS_SYSID
 /* ========================================================================= */
 /* 500 Hz servo loop                                                         */
 /* ========================================================================= */
@@ -409,7 +409,7 @@ static void Servo_ControlStep(void)
     g_servo_state = st;
     g_comm_lost = (watchdog > COMM_WATCHDOG_LIMIT) ? 1u : 0u;
 
-#ifdef RCWS_LASER
+#ifdef LOS_LASER
     /* Laser: web ON/OFF only. Forced off on any ESTOP and when the link is stale (Pi gone / web
        closed must not leave it on). Rewritten every tick: one BSRR store, self-healing. */
     {
@@ -595,7 +595,7 @@ static void Estop_Task(void)
     }
 }
 
-#if RCWS_BUS_HAS_RX
+#if LOS_BUS_HAS_RX
 /* Polled bus transfer (boot only, before TIM2 starts): the CPU watches the USART1 registers while it
    sends the request and for `wait_ms` after, so nothing is lost at 1 Mbps.
    Field finding 2026-12-03 (URT-2, IDs 1/2): with the interrupt receive (HAL_UART_Receive_IT, as in
@@ -822,10 +822,10 @@ static void Status_Task(void)
 {
     static uint32_t last = 0u;
     const uint32_t now = HAL_GetTick();
-#if defined(S1_POSFB) || defined(RCWS_STAGE2)
+#if defined(S1_POSFB) || defined(LOS_STAGE2)
     /* 5 ms slots, one 16 B frame (1.4 ms at 115200) per slot so the TX DMA is always free:
        STATUS slot % 4 == 0 (50 Hz); POS odd slots (100 Hz, Stage 1 build); S2 slot % 20 == 2 (10 Hz)
-       and S2LEGS slot % 100 == 6 (2 Hz) in the rcws5 build. */
+       and S2LEGS slot % 100 == 6 (2 Hz) in the los5 build. */
     static uint32_t slot = 0u;
     if ((now - last) < 5u) {
         return;
@@ -838,7 +838,7 @@ static void Status_Task(void)
         return;
     }
 #endif
-#ifdef RCWS_STAGE2
+#ifdef LOS_STAGE2
     if ((slot % 20u) == 2u || (slot % 100u) == 6u) {
         LinkS2_t s2;
         LinkS2Legs_t lg;
@@ -930,7 +930,7 @@ static void Led_Task(void)
         HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_5);
     }
 }
-#endif /* !RCWS_SYSID */
+#endif /* !LOS_SYSID */
 
 /* ========================================================================= */
 /* Clock: HSI 16 MHz / M16 * N336 / P4 = 84 MHz                              */
@@ -975,7 +975,7 @@ static void MX_GPIO_Init(void)
     GPIO_InitTypeDef g = {0};
 
     __HAL_RCC_GPIOA_CLK_ENABLE();
-#if defined(RCWS_LASER) && (LASER_PORT_BASE == GPIOB_BASE)
+#if defined(LOS_LASER) && (LASER_PORT_BASE == GPIOB_BASE)
     __HAL_RCC_GPIOB_CLK_ENABLE();      /* laser on port B (laser.h) */
 #endif
     __HAL_RCC_GPIOC_CLK_ENABLE();
@@ -989,7 +989,7 @@ static void MX_GPIO_Init(void)
     g.Speed = GPIO_SPEED_FREQ_HIGH;
     HAL_GPIO_Init(GPIOA, &g);
 
-#ifdef RCWS_LASER
+#ifdef LOS_LASER
     /* Laser off, push-pull output (laser.h). Configured before USART1: PA10 is never AF7 here. */
     Laser_Write(0u);
     g.Pin   = LASER_PIN;
@@ -1026,7 +1026,7 @@ static void MX_USART1_UART_Init(void)
     huart1.Init.WordLength   = UART_WORDLENGTH_8B;
     huart1.Init.StopBits     = UART_STOPBITS_1;
     huart1.Init.Parity       = UART_PARITY_NONE;
-#if RCWS_BUS_HAS_RX
+#if LOS_BUS_HAS_RX
     huart1.Init.Mode         = UART_MODE_TX_RX;
 #else
     huart1.Init.Mode         = UART_MODE_TX;        /* PA10 = laser (laser.h) */
@@ -1041,7 +1041,7 @@ static void MX_USART1_UART_Init(void)
 static void MX_USART2_UART_Init(void)
 {
     huart2.Instance          = USART2;
-    huart2.Init.BaudRate     = RCWS_VCP_BAUD;
+    huart2.Init.BaudRate     = LOS_VCP_BAUD;
     huart2.Init.WordLength   = UART_WORDLENGTH_8B;
     huart2.Init.StopBits     = UART_STOPBITS_1;
     huart2.Init.Parity       = UART_PARITY_NONE;
@@ -1194,11 +1194,15 @@ void HAL_TIM_Base_MspInit(TIM_HandleTypeDef *htim)
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
     if (huart->Instance == USART6) {
-#ifndef RCWS_SYSID
+#ifndef LOS_SYSID
         Protocol_RequestRxRestart();
 #endif
     } else if (huart->Instance == STS_USART) {
         HAL_GPIO_WritePin(STS_DIR_PORT, STS_DIR_PIN, GPIO_PIN_RESET);
+#ifdef LOS_STAGE2
+    } else if (huart->Instance == USART2) {
+        Stage2_ConsoleRxError();                   /* console overrun: restart the 1-byte receive */
+#endif
     }
 }
 
@@ -1215,9 +1219,9 @@ void TIM2_IRQHandler(void)
     if (__HAL_TIM_GET_FLAG(&htim2, TIM_FLAG_UPDATE) != RESET &&
         __HAL_TIM_GET_IT_SOURCE(&htim2, TIM_IT_UPDATE) != RESET) {
         __HAL_TIM_CLEAR_IT(&htim2, TIM_IT_UPDATE);
-#ifdef RCWS_SYSID
+#ifdef LOS_SYSID
         SysId_Tick();
-#elif defined(RCWS_STAGE2)
+#elif defined(LOS_STAGE2)
         const uint32_t c0 = DWT->CYCCNT;
         Bus_Begin();
         Servo_ControlStep();                        /* Stage 1: ID 1, 2 (early returns are fine) */
@@ -1258,7 +1262,7 @@ void USART6_IRQHandler(void)
     HAL_UART_IRQHandler(&huart6);
 }
 
-#ifdef RCWS_STAGE2
+#ifdef LOS_STAGE2
 /* stacked frame (MSP or PSP) -> Stage2_HardFault: record PC/LR/CFSR, then reset (stage2.c) */
 __attribute__((naked)) void HardFault_Handler(void)
 {

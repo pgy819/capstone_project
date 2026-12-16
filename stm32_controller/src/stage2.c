@@ -6,7 +6,7 @@
  * Thread <-> TIM2: requests are single volatile bytes consumed by TIM2; configuration (mount,
  * directions, gains) is written by the thread with the TIM2 interrupt masked.
  */
-#if defined(RCWS_STAGE2) && !defined(RCWS_HOST_TEST) && !defined(RCWS_SYSID)
+#if defined(LOS_STAGE2) && !defined(LOS_HOST_TEST) && !defined(LOS_SYSID)
 #include "stage2.h"
 
 #include <math.h>
@@ -247,6 +247,18 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
         }
         (void)HAL_UART_Receive_IT(&huart2, &s_rx_byte, 1u);
     }
+}
+
+/* 12-16 field: the console went deaf mid-autotune (no reply, no PREVIOUS RUN record). TIM2 runs at a
+   higher priority for up to ~100 us with Stage 1 + 2 on the bus, longer than one byte at 115200 (87 us),
+   so two bytes arriving inside it overrun USART2 (ORE). HAL then aborts the 1-byte receive and calls
+   HAL_UART_ErrorCallback instead of RxCplt; without a restart the console never receives again.
+   Called from HAL_UART_ErrorCallback (main.c) for USART2. */
+void Stage2_ConsoleRxError(void)
+{
+    (void)USART2->SR;                              /* F4: SR then DR read clears ORE/FE/NE */
+    (void)USART2->DR;
+    (void)HAL_UART_Receive_IT(&huart2, &s_rx_byte, 1u);
 }
 
 /* blocking IMU re-init (Bno_Poll recovery, 's2 imu init'): keep the Pi link ring drained */
@@ -1857,4 +1869,4 @@ void Stage2_Poll(void)
     vcp_pump();
     g_where = 0u;                        /* back in main(): Protocol_Poll / Estop / Status / Led */
 }
-#endif /* RCWS_STAGE2 && !RCWS_HOST_TEST && !RCWS_SYSID */
+#endif /* LOS_STAGE2 && !LOS_HOST_TEST && !LOS_SYSID */

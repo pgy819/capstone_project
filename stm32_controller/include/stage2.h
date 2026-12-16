@@ -1,5 +1,5 @@
 /**
- * stage2.h — Stage 2 levelling platform on the STM32 (build env "rcws5", -DRCWS_STAGE2).
+ * stage2.h — Stage 2 levelling platform on the STM32 (build env "los5", -DLOS_STAGE2).
  *
  * Runs beside Stage 1 on the same 500 Hz TIM2 tick and the same servo bus (servo_bus.h):
  *   IMU (bno085.h, INT/DMA) -> platform tilt via the calibrated mount (stage2_kin.h)
@@ -59,6 +59,7 @@ S2State_t Stage2_State(void);
 #include "link_proto.h"
 /** Thread context. cmd = LINK_S2CMD_LEVEL_ON / _OFF / _RESTART (web page via the Pi link). */
 void Stage2_Command(uint8_t cmd);
+void Stage2_ConsoleRxError(void);   /* USART2 overrun/framing error (ISR): restart console receive */
 /** Thread context. Snapshot for the uplink S2 / S2LEGS frames. */
 void Stage2_Telemetry(LinkS2_t *s, LinkS2Legs_t *l);
 
