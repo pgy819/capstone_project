@@ -14,7 +14,7 @@
 | 하단 수평 유지 | 받침을 10~19° 기울여도 플랫폼 기울기 0.6° 이내 (외란의 약 97~98 % 상쇄) |
 | 1시간 연속 운전 | 플랫폼 기울기 RMS 0.058°, 이상 상태 0, 서보 온도 25~28 °C에서 열 평형 |
 
-결정 과정과 근거는 [docs/DECISIONS.md](docs/DECISIONS.md)에 정리했다.
+결정 과정과 근거는 [docs/DECISIONS.md](docs/DECISIONS.md), 실험 기록은 [docs/STAGE1_TUNING.md](docs/STAGE1_TUNING.md)(Stage 1)와 [docs/INTEGRATION_TESTS.md](docs/INTEGRATION_TESTS.md)(5축 통합)에 정리했다.
 
 ## 구성
 
@@ -63,6 +63,7 @@ capstone_project/
     ├── PINMAP.md       전체 배선·핀 (여기 한 곳에만 적음)
     ├── TRIAL_RUN.md    시운전 안내 (켜는 순서, 비상 정지, 관리자 모드)
     ├── STAGE1_TUNING.md  Stage 1 실기 튜닝 기록과 최종 설정
+    ├── INTEGRATION_TESTS.md  5축 통합 시험 기록 (외란, 1시간 연속 운전, 현장 결함)
     ├── DEMO_SAFETY.md  4시간 시연 안전 계획
     ├── SYSID_FIELD.md  서보 식별 실측 절차
     ├── field_runs/     현장 실행·튜닝 기록 (Stage 1 run, Stage 2 튜닝·외란·연속 운전)
@@ -110,6 +111,7 @@ curl -fsSL https://raw.githubusercontent.com/pgy819/capstone_project/main/tools/
 | `mech-final-v1` | 12/6 | 최종 기구 (통합 v2.0e) |
 | `stage1-tuned-1208` | 12/8 | Stage 1 실기 튜닝 완료 |
 | `integrated-v1` | 12/10 | 5축 통합 동작 확인, 전시 화면 |
+| `integrated-v2` | 12/16 | 현장 결함 수정(콘솔 수신, I2C 오류 처리), 통합 시험·1시간 연속 운전 통과 |
 
 ## 개발 제약
 

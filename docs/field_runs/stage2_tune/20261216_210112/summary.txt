@@ -1,0 +1,13 @@
+port COM3
+log folder C:\capstone_project\docs\field_runs\stage2_tune\20261216_210112
+BASE MUST STAY STILL. Hand near B1 (ESTOP). Ctrl-C stops.
+gains before: (0.1, 5.6, 0.004)
+  kp 0.100 ki   5.6 kd 0.0040  r+3  dir  -1.8  os   0%  settle 0.50s  rings 0  ss   4%  off-axis   8%  jit 0.004  ok
+  kp 0.100 ki   5.6 kd 0.0040  r-3  dir  -2.5  os   3%  settle 1.14s  rings 0  ss  10%  off-axis   9%  jit 0.004  ok (slow)
+  kp 0.100 ki   5.6 kd 0.0040  r+7  dir  -2.8  os   4%  settle 0.34s  rings 0  ss   3%  off-axis   9%  jit 0.003  ok
+  kp 0.100 ki   5.6 kd 0.0040  r-7  dir  -1.2  os   5%  settle 0.31s  rings 1  ss   1%  off-axis  10%  jit 0.004  ok
+  kp 0.100 ki   5.6 kd 0.0040  p+3  dir  -1.6  os   0%  settle 0.56s  rings 0  ss   4%  off-axis   8%  jit 0.004  ok
+  kp 0.100 ki   5.6 kd 0.0040  p-3  FAIL: firmware timeout
+RESULT not verified (firmware timeout): safe gains (0.0, 4.0, 0.0) left in RAM, nothing saved
+STOPPED: gains not accepted: (0.0, 4.0, 0.0)
+levelling left OFF (neutral). 's2 level on' to run with the gains above.

@@ -8,7 +8,7 @@
 
 ![run1](run1.png)
 
-## 수치 (`rcws_log.py`)
+## 수치 (`los_log.py`)
 
 | 항목 | 값 |
 |---|---|

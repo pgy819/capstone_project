@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-sts_tool.py — Feetech STS3215 bus check without the vendor FD program (FE-URT-1 USB).
+sts_tool.py — Feetech STS3215 bus check without the vendor FD program (FE-URT-2 USB).
 
 Finds which servo IDs answer, reads their position / voltage / temperature, and changes an ID
 (written to EEPROM, survives power-off). Same protocol as stm32_controller/src/feetech_sts.c.
 
-Wiring for this tool: FE-URT-1 USB -> PC (or Pi). Pull the STM32 D8 wire off the URT-1 first:
+Wiring for this tool: FE-URT-2 USB -> PC (or Pi). Pull the STM32 D8 wire off the URT-2 first:
 two masters on one bus garble each other. Servo power on.
 
   python sts_tool.py ports                     list serial ports
@@ -127,7 +127,7 @@ def cmd_scan(a):
             found.append(sid)
             print(fmt(sid, status(bus, sid)))
     if not found:
-        print("no servo answered: servo power? STM32 D8 wire pulled off the URT-1? right port?")
+        print("no servo answered: servo power? STM32 D8 wire pulled off the URT-2? right port?")
     else:
         print(f"answered: {found}   (project: Tilt 1, Pan 2, legs 3 4 5)")
 
@@ -242,7 +242,7 @@ TUNE_REGS = [(21, 1, "P"), (22, 1, "D"), (23, 1, "I"), (24, 2, "startup force"),
 
 def _need(bus, sid):
     if not bus.ping(sid):
-        sys.exit(f"ID {sid} does not answer (STM32 D8 wire pulled off the URT-1? servo power?)")
+        sys.exit(f"ID {sid} does not answer (STM32 D8 wire pulled off the URT-2? servo power?)")
 
 
 def _rd(bus, sid, addr, n):

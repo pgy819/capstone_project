@@ -1,5 +1,5 @@
 port COM3
-log folder C:\capstone_project\rcws_stage1\stage2_tune\20261130_041128
+log folder C:\capstone_project\los_stage1\stage2_tune\20261130_041128
 BASE MUST STAY STILL. Hand near B1 (ESTOP). Ctrl-C stops.
 gains before: (0.76, 32.0, 0.008)
 0) axis alignment (Ki 4)

@@ -13,7 +13,7 @@
 
 ```bash
 cd tools
-python3 rcws_log.py runN.rlog          # 요약 수치
+python3 los_log.py runN.rlog          # 요약 수치
 python3 track_plot.py runN.rlog        # runN.png
 ```
 

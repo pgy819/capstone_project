@@ -22,7 +22,7 @@
 | 모니터 표적 | `tools/monitor_target.html` (+ `monitor_target_phone.png`, 같은 폴더에서 열기) | 손에 든 휴대폰 사진을 정해진 궤적(정지-이동-정지, 사인, 계단)으로 움직여 같은 조건을 반복 |
 | 실험 리포트 | `tools/exp_report.py run.rlog --lag-ms 45 -o run.png` | 웹 명령 시점마다 조건을 나눠 이동 중 지연, 정지 후 지나침, 정착 시간 계산 |
 | 웹 Auto-tune | 조작 화면 Tuning 카드 | 릴레이로 루프 지연 τ와 서보 지연 측정 → K 추천. **K를 바꿔 놓으므로 끝나면 Best 버튼으로 복귀** |
-| 서보 도구 | `tools/sts_tool.py` (FE-URT-1 USB, STM32 D8 선을 뽑고) | `backup` / `regs` / `setpid` / `restore` / `step`(서보 단독 계단 응답) |
+| 서보 도구 | `tools/sts_tool.py` (FE-URT-2 USB, STM32 D8 선을 뽑고) | `backup` / `regs` / `setpid` / `restore` / `step`(서보 단독 계단 응답) |
 
 ## 결과
 

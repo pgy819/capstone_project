@@ -37,4 +37,4 @@ Physical wiring is inherited from the team firmware (hyunjinscode `ball5_2_best.
 4. **Byte-Slip Immunity**: Never cast raw DMA buffer bytes to a struct. Feed bytes one by one to `Link_ParseByte` (sliding window, `AA AA 55` safe, CRC-16 checked); after the CRC, also apply the angle/rate sanity gate in `protocol.c`.
 5. **22-Byte Sync Write Exactness**: The Feetech STS3215 `SYNC WRITE (0x83)` packet for 2 servos is strictly **22 bytes** (`Length = 0x12`). Moreover, the TX buffer (`static uint8_t tx_buf[22]`) MUST be declared `static` or global so it remains valid in memory during asynchronous DMA transfer.
 6. **No Dynamic Allocation**: Never use `malloc()` or `free()` in `stm32_controller/`.
-7. **Verification First**: `stm32_controller/host_test` (test_guard.c, test_link.c), `rpi` `rcws_tests`, and `pio run` (if PlatformIO CLI is available) before marking tasks complete.
+7. **Verification First**: `stm32_controller/host_test` (test_guard.c, test_link.c), `rpi` `los_tests`, and `pio run` (if PlatformIO CLI is available) before marking tasks complete.

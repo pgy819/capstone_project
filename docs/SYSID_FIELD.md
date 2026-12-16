@@ -15,7 +15,7 @@ sysid 펌웨어는 **정면 보정이 안 된 서보를 움직이지 않는다**
 Pan 626~3470 / Tilt 1536~2560 밖이면 토크를 끄고 `# LOCKED`).
 
 1. `pio run -e nucleo_f401re -t upload`
-2. Pi에서 RCWS 실행 → 웹 화면 → **E-STOP** (서보 힘 빠짐)
+2. Pi에서 시선 안정화 시스템 실행 → 웹 화면 → **E-STOP** (서보 힘 빠짐)
 3. 짐벌을 손으로 정면(Pan 정면, Tilt 수평)에 맞춤 → **Set current pose as home**
 4. 상태에 HOME_SET 표시 확인. 이후 정면 = 2048 (서보가 오프셋을 스스로 저장)
 
@@ -27,7 +27,7 @@ pio run -e sysid -t upload
 pio device monitor -b 921600      # 부팅 메시지 확인 후 Ctrl+C로 닫기 (포트를 비워야 캡처 가능)
 ```
 
-정상: `# servo read: Pan(ID2) 2048 근처, Tilt(ID1) 2048 근처` → 천천히 정면으로 이동 → `# RCWS sysid mode ...`
+정상: `# servo read: Pan(ID2) 2048 근처, Tilt(ID1) 2048 근처` → 천천히 정면으로 이동 → `# LOS sysid mode ...`
 `# LOCKED`가 나오면 1번(정면 보정)부터, `NO ANSWER`면 서보 전원·버스 배선 확인.
 
 ## 3. 캡처 (축마다 3회, 약 1분)
@@ -75,7 +75,7 @@ CSV 6개를 커밋해 두면 Claude가 같은 분석을 다시 돌려 볼 수 �
 | 증상 | 원인 후보 |
 |---|---|
 | `# LOCKED: outside the travel window` | 정면 보정 안 됨 → 1번 |
-| `NO ANSWER` | 서보 전원, FE-URT-1 배선(PA9 TX / PA10 RX), ID(Pan 2 / Tilt 1) |
+| `NO ANSWER` | 서보 전원, FE-URT-2 배선(PA9 TX / PA10 RX), ID(Pan 2 / Tilt 1) |
 | `rx_err` 대부분 | 서보 응답 지연(레지스터 7 Return Delay) 또는 어댑터 방향 전환. 첫 회 결과를 보내 주면 확인 |
 | `ABORTED` 반복 | 케이블·FPC 당김, 기구 걸림. 손으로 같은 범위를 돌려 보고 걸리는 곳 확인 |
 | 캡처가 아무 출력 없이 60 s 대기 | 포트를 다른 프로그램(시리얼 모니터)이 잡고 있음 |

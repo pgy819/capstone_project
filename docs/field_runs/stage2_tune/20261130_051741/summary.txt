@@ -1,5 +1,5 @@
 port COM3
-log folder C:\capstone_project\rcws_stage1\stage2_tune\20261130_051741
+log folder C:\capstone_project\los_stage1\stage2_tune\20261130_051741
 state NEUTRAL level off gains (0.1, 8.0, 0.002)
 >>> RECORDING 30 s: shake the base hard for ~3 s, then hold it still <<<
   25 s left
@@ -8,7 +8,7 @@ state NEUTRAL level off gains (0.1, 8.0, 0.002)
   10 s left
    5 s left
    0 s left
-3029 samples -> C:\capstone_project\rcws_stage1\stage2_tune\20261130_051741\record.csv
+3029 samples -> C:\capstone_project\los_stage1\stage2_tune\20261130_051741\record.csv
  sec | tilt rms deg | tilt max | u max | flags
    0 |   0.21 |   0.33 |   3.38 | 0
    1 |   0.16 |   0.21 |   2.81 | 0

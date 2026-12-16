@@ -3,11 +3,11 @@
 - 기준: `stm32_controller/src/main.c`, `feetech_sts.h`, `tools/pi/deploy.sh`, 팀 코드 `hyunjinscode`, Stage 2 레퍼런스 스크립트(2026-11-29)
 - **2026-12-03부터 팀원 배선과 분리한 "우리 배선 v1"(§0)이 기준이다.** 팀원 배선과 다른 점은 레이저 D2 → D7, D2 = 서보 응답선, 서보 보드 power를 AVDD 대신 3V3 세 가지다. 서보 보드는 **FE-URT-2**(USB Type-C, CH343, URT-1과 헤더 동일).
 - 새 핀을 쓰기 전에 이 표에 먼저 적는다. 코드 상수: STM32 `stm32_controller/include/stage2_pins.h`
-- **Stage 2는 STM32 단독(env `rcws5`, `stm32_controller/STAGE2.md`)으로 돌린다. RPi 벤치는 쓰지 않는다** → §1·§3은 팀원 레퍼런스 스크립트 검토 기록, §2의 Stage 2 RPi 핀은 예비
+- **Stage 2는 STM32 단독(env `los5`, `stm32_controller/STAGE2.md`)으로 돌린다. RPi 벤치는 쓰지 않는다** → §1·§3은 팀원 레퍼런스 스크립트 검토 기록, §2의 Stage 2 RPi 핀은 예비
 
 ## 0. 우리 배선 v1 (Stage 1 + Stage 2 공통, 한 배선으로 모든 빌드)
 
-원칙: Stage 2에서 실기 검증한 핀은 그대로 둔다(Stage 2 코드 무변경). 하나의 배선으로 `nucleo_f401re`·`rcws5`·`sysid` 빌드가 모두 돈다. 빌드마다 선을 바꿔 꽂지 않는다.
+원칙: Stage 2에서 실기 검증한 핀은 그대로 둔다(Stage 2 코드 무변경). 하나의 배선으로 `nucleo_f401re`·`los5`·`sysid` 빌드가 모두 돈다. 빌드마다 선을 바꿔 꽂지 않는다.
 
 ### 0.1 STM32 NUCLEO-F401RE
 
@@ -24,7 +24,7 @@
 | PB4 | D5 | BNO085 INT | EXTI4, 하강 에지 |
 | PB5 | D4 | BNO085 RST | 출력, Low = 리셋 |
 | 3V3 | **CN7 16** | BNO085 VIN | **5 V 금지** | 빨강 |
-| GND | CN6 / CN5 / Morpho 아무 GND | Pi GND, URT-1 GND, BNO085 GND, 레이저 `-` | 모두 공통 |
+| GND | CN6 / CN5 / Morpho 아무 GND | Pi GND, URT-2 GND, BNO085 GND, 레이저 `-` | 모두 공통 |
 | (없음) | D0 / D1 | **쓰지 않음** | PA3/PA2 = USART2 = ST-LINK 콘솔. 헤더에는 기본적으로 연결 안 됨(SB62/63 열림) |
 | (없음) | AVDD | **쓰지 않음** | 아날로그 기준 전원. 3.3 V는 CN6 4 / CN7 16의 3V3 |
 | PC13 | — (B1 버튼) | 보드 내장 | 비상정지 / 부팅 시 누르면 서보 ID 1 → 2 |
@@ -39,7 +39,7 @@
 | CAM/DISP 0 또는 1 | Camera Module 3 Wide (22핀 FPC) |
 | PCIe FPC + 40핀 | AI HAT+ (Hailo-8). 물리 핀 27·28 사용 금지 |
 
-### 0.3 FE-URT-1과 서보
+### 0.3 FE-URT-2와 서보
 
 | 항목 | 연결 |
 |---|---|
@@ -55,7 +55,7 @@
 | 항목 | 팀원 배선 | 우리 배선 v1 | 이유 |
 |---|---|---|---|
 | 레이저 | D2 (PA10) | **D7 (PA8)** | D2는 서보 응답선. 레이저가 차지하면 Stage 2와 서보 자가진단이 안 됨 |
-| D2 | 레이저 | **URT-1 응답선** | 같은 이유 |
+| D2 | 레이저 | **URT-2 응답선** | 같은 이유 |
 | URT power | AVDD | **3V3 (CN6 4)** | 같은 3.3 V. 외부 전원은 3V3 핀이 정석 |
 
 ## 1. 팀원 레퍼런스 스크립트가 쓰는 배선 (검토 기록, 벤치는 미사용)
@@ -64,7 +64,7 @@
 |---|---|---|
 | BNO08x I2C | RPi `board.SCL/SDA` = I2C1, GPIO3(핀5)/GPIO2(핀3), 주소 0x4A → 실패 시 0x4B | 겹침 없음 |
 | BNO08x INT·RST | 안 씀 (폴링) | 쓸 경우 §2의 GPIO27/17 |
-| 서보 버스 | RPi USB → FE-URT-1, `/dev/ttyACM0` 고정, 1 Mbps | **충돌 2건** (§3) |
+| 서보 버스 | RPi USB → FE-URT-2, `/dev/ttyACM0` 고정, 1 Mbps | **충돌 2건** (§3) |
 | 서보 ID | 3, 4, 5 (`scan_ids`는 0~15 Ping) | Stage 1 ID 1·2와 겹치지 않음 |
 
 ## 2. Raspberry Pi 5 40핀 헤더
@@ -90,7 +90,7 @@
 | # | 충돌 | 원인 | 처리 |
 |---|---|---|---|
 | C1 | `/dev/ttyACM0` 고정 | Nucleo ST-LINK VCP도 Pi USB에 꽂히면 `/dev/ttyACMx`로 잡힘 → 서보 패킷이 STM32 VCP로 가거나 순서가 바뀜 | `/dev/serial/by-id/`로 찾고 ST 벤더(0x0483)는 제외 (`s2_hw.find_urt1_port`) |
-| C2 | 한 버스에 마스터 둘 | STM32 USART1(PA9/PA10)이 같은 FE-URT-1 TTL 단자에 물려 있으면 500 Hz SYNC WRITE(ID 1·2)와 RPi 패킷이 섞임 | 벤치(A단계)에서는 **STM32 TX/RX 선을 URT-1에서 뺌**. 시작 전 버스 무신호 검사(`s2_hw.bus_is_quiet`), 실패 시 중단 |
+| C2 | 한 버스에 마스터 둘 | STM32 USART1(PA9/PA10)이 같은 FE-URT-2 TTL 단자에 물려 있으면 500 Hz SYNC WRITE(ID 1·2)와 RPi 패킷이 섞임 | 벤치(A단계)에서는 **STM32 TX/RX 선을 URT-2에서 뺌**. 시작 전 버스 무신호 검사(`s2_hw.bus_is_quiet`), 실패 시 중단 |
 
 ## 4. STM32 NUCLEO-F401RE
 
@@ -121,4 +121,4 @@
 ## 5. 전원·접지
 
 - BNO085: 3.3 V = Nucleo 3V3. 5 V 금지.
-- 서보 전원은 URT-1 전원 단자에 SH-7550A 7.5 V / 5 A (STS3215 7.4 V급. 이전 문서의 "12 V"는 오기). Pi·STM32·URT-1 GND 공통.
+- 서보 전원은 URT-2 전원 단자에 SH-7550A 7.5 V / 5 A (STS3215 7.4 V급. 이전 문서의 "12 V"는 오기). Pi·STM32·URT-2 GND 공통.
