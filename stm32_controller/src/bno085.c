@@ -79,7 +79,7 @@ uint8_t Bno_BuildSetFeature(uint8_t *buf, uint8_t seq, uint8_t report_id, uint32
     return 21u;
 }
 
-#if defined(RCWS_STAGE2) && !defined(RCWS_HOST_TEST)   /* target driver: Stage 2 build only */
+#if defined(LOS_STAGE2) && !defined(LOS_HOST_TEST)   /* target driver: Stage 2 build only */
 #include <string.h>
 
 #include "stm32f4xx_hal.h"
@@ -201,6 +201,14 @@ void HAL_I2C_MspInit(I2C_HandleTypeDef *h)
     hdma_i2c1_rx.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
     (void)HAL_DMA_Init(&hdma_i2c1_rx);
     __HAL_LINKDMA(h, hdmarx, hdma_i2c1_rx);
+    /* 12-16 field hang ("thread loop stuck", active IRQ 32 = I2C1_ER, imu_step 7, base shaken): an I2C
+       error during the RX DMA read makes HAL I2C_ITError test hdmatx->State FIRST. With no TX DMA linked,
+       hdmatx is NULL, so it reads garbage from address 0, takes the TX branch and calls
+       hdmatx->XferAbortCallback, a word from the vector table, inside the ER interrupt -> never returns.
+       A never-used TX handle in state READY sends it down the RX branch (abort RX DMA -> ErrorCallback). */
+    static DMA_HandleTypeDef s_dma_tx_unused;
+    s_dma_tx_unused.State = HAL_DMA_STATE_READY;
+    h->hdmatx = &s_dma_tx_unused;
 
     HAL_NVIC_SetPriority(I2C1_EV_IRQn, S2_IRQ_PRIO_IMU, 0);
     HAL_NVIC_EnableIRQ(I2C1_EV_IRQn);
@@ -619,4 +627,4 @@ void Bno_StormCheck(void)
         s_stats.storms++;
     }
 }
-#endif /* RCWS_STAGE2 && !RCWS_HOST_TEST */
+#endif /* LOS_STAGE2 && !LOS_HOST_TEST */
