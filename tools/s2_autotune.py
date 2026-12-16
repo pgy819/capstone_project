@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-s2_autotune.py - Stage 2 leveller gain sweep over the ST-LINK VCP (firmware env rcws5).
+s2_autotune.py - Stage 2 leveller gain sweep over the ST-LINK VCP (firmware env los5).
 
 The base stays still. Each test injects a reference tilt step into the running leveller
 ('s2 step r|p <deg> <ms>': 0 -> deg -> 0) and reads back the 250 Hz response the firmware recorded.
@@ -14,7 +14,7 @@ Safety: the firmware aborts a step (levelling off -> neutral) at 8 deg tracking 
 20 deg; this script also stops on any fault / ESTOP / RAMP_OUT line and on Ctrl-C ('s2 level off').
 Close the serial monitor first: the port can have one user only.
 
-    pio run -e rcws5 -t autotune           (VS Code: PlatformIO > rcws5 > Custom > S2 autotune)
+    pio run -e los5 -t autotune           (VS Code: PlatformIO > los5 > Custom > S2 autotune)
     python s2_autotune.py --port COM3
     python s2_autotune.py --sim            (offline test against a model of the mechanism)
 """
@@ -560,7 +560,14 @@ def record(link, secs, outdir, say):
                 raise Abort("did not reach RUN")
         link.drain(1.0)
         say(">>> RECORDING %.0f s: shake the base hard for ~3 s, then hold it still <<<" % secs)
-        link.send("s2 log fast")
+        # a byte lost on the console line garbles the command ("? 'help'"): resend until data flows
+        for _ in range(3):
+            link.send("s2 log fast")
+            first = link.wait(lambda s: s[:1].isdigit() or s.startswith("?"), 1.0)
+            if first and first[:1].isdigit():
+                break
+        else:
+            raise Abort("'s2 log fast' not accepted (console line noise)")
         t_end = time.time() + secs
         last_say = 0
         for s in link.lines(secs):
