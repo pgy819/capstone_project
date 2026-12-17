@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace rcws {
+namespace los {
 
 cv::Rect clamp_shift(cv::Rect r, int img_w, int img_h) {
   r.width = std::min(r.width, img_w);
@@ -44,4 +44,4 @@ cv::Rect person_hand_roi(const RectF& p, int img_w, int img_h) {
   return clamp_shift(r, img_w & ~1, img_h & ~1);
 }
 
-}  // namespace rcws
+}  // namespace los

@@ -1,11 +1,11 @@
-// RCWS Stage 1 - common data types shared by all modules.
+// LOS Stage 1 - common data types shared by all modules.
 // All times are CLOCK_MONOTONIC nanoseconds unless noted. Angles are radians.
 #pragma once
 #include <array>
 #include <cstdint>
 #include <vector>
 
-namespace rcws {
+namespace los {
 
 struct RectF {
   float x = 0, y = 0, w = 0, h = 0;  // top-left + size, pixels
@@ -76,4 +76,4 @@ struct VisionMeas {
 enum class TrackState : uint8_t { SEARCH = 0, ACQUIRE = 1, TRACK = 2, COAST = 3, REACQ = 4 };
 const char* to_string(TrackState s);
 
-}  // namespace rcws
+}  // namespace los

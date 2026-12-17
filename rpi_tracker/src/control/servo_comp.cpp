@@ -5,7 +5,7 @@
 
 #include "link_proto.h"
 
-namespace rcws {
+namespace los {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
@@ -207,4 +207,4 @@ double LatencySched::factor() const {
   return std::clamp(ref_ / (ema_ + rest_), 0.5, 1.0);
 }
 
-}  // namespace rcws
+}  // namespace los

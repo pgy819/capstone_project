@@ -15,7 +15,7 @@
 #include "estimation/estimator.hpp"
 #include "perception/mot.hpp"
 
-namespace rcws {
+namespace los {
 
 enum class AimMode : uint8_t { HOLD = 0, FOLLOW = 1, PREDICT = 2 };
 const char* to_string(AimMode m);
@@ -46,4 +46,4 @@ struct AimInputs {
 
 AimOut decide_aim(const AimCfg& c, const AimInputs& in);
 
-}  // namespace rcws
+}  // namespace los

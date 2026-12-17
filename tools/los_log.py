@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Reader for RCWS binary run logs (.rlog), mirrors rpi/src/record/binlog.hpp.
+"""Reader for LOS binary run logs (.rlog), mirrors rpi/src/record/binlog.hpp.
 
-    from rcws_log import read_log
+    from los_log import read_log
     log = read_log("run.rlog")      # dict of numpy structured arrays + config dict
     log["meas"]["u"], log["est"]["psi"], ...
 
-CLI:  python3 rcws_log.py run.rlog            -> summary
+CLI:  python3 los_log.py run.rlog            -> summary
 """
 import struct
 import sys
@@ -69,7 +69,7 @@ def read_log(path):
     with open(path, "rb") as f:
         data = f.read()
     if data[:7] != b"RCWSLOG":
-        raise ValueError("not an RCWS log")
+        raise ValueError("not an LOS log")
     ver, n = struct.unpack_from("<II", data, 8)
     cfg_text = data[16:16 + n].decode(errors="replace")
     cfg = dict(line.split("=", 1) for line in cfg_text.splitlines() if "=" in line)

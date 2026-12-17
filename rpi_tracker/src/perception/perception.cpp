@@ -7,7 +7,7 @@
 #include "common/clock.hpp"
 #include "perception/roi.hpp"
 
-namespace rcws {
+namespace los {
 namespace {
 
 constexpr size_t kHistFrames = 12;     // ~100 ms at 120 fps: covers detector latency
@@ -773,4 +773,4 @@ FrameControls Perception::on_frame(const FrameView& f) {
   return c;
 }
 
-}  // namespace rcws
+}  // namespace los

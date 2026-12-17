@@ -5,7 +5,7 @@
 #include <map>
 #include <string>
 
-namespace rcws {
+namespace los {
 
 struct CameraCfg {
   int main_w = 1536, main_h = 864;     // sensor mode 1536x864 @120 (Sec 3.2) [confirm]
@@ -175,4 +175,4 @@ struct Config {
   std::string dump() const;  // written into the log header
 };
 
-}  // namespace rcws
+}  // namespace los

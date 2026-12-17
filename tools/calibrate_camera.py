@@ -6,7 +6,7 @@ the whole frame including the corners (see README). Then:
 
     python3 calibrate_camera.py imgs/*.jpg --cols 9 --rows 6 --square 0.025 [--model rational]
 
-Prints the [intrinsics] block for config/rcws.ini and the reprojection error overall
+Prints the [intrinsics] block for config/los.ini and the reprojection error overall
 and at the image border (target: RMS <= 0.3 px).
 """
 import argparse

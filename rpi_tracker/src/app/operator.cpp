@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 
-namespace rcws {
+namespace los {
 
 namespace {
 int64_t ns(double s) { return int64_t(s * 1e9); }
@@ -111,4 +111,4 @@ LinkAim_t Operator::frame(const AimOut& aim, uint8_t seq, double lead_s, int64_t
   return f;
 }
 
-}  // namespace rcws
+}  // namespace los

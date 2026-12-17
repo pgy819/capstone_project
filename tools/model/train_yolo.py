@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Fine-tune YOLOv8 on the exported RCWS dataset (2 classes: phone, person) and export ONNX for Hailo.
+"""Fine-tune YOLOv8 on the exported LOS dataset (2 classes: phone, person) and export ONNX for Hailo.
 
 Run on a PC/Colab with a GPU (not on the Pi):
     pip install ultralytics
     python3 train_yolo.py ds/data.yaml --model yolov8s.pt --epochs 120
-Output: runs/rcws/<name>/weights/best.pt and best.onnx (opset 11) -> hailo/compile_hef.sh
+Output: runs/los/<name>/weights/best.pt and best.onnx (opset 11) -> hailo/compile_hef.sh
 
 Choices tied to the runtime
   - yolov8s at 640: same backbone/input as the COCO HEF now used, so latency stays comparable
@@ -25,7 +25,7 @@ def main():
     ap.add_argument("--epochs", type=int, default=120)
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--batch", type=int, default=16)
-    ap.add_argument("--name", default="rcws_2cls")
+    ap.add_argument("--name", default="los_2cls")
     ap.add_argument("--freeze", type=int, default=0, help="freeze first N layers (10 = backbone) for tiny datasets")
     a = ap.parse_args()
 
@@ -33,7 +33,7 @@ def main():
 
     m = YOLO(a.model)
     m.train(
-        data=a.data, imgsz=a.imgsz, epochs=a.epochs, batch=a.batch, project="runs/rcws", name=a.name,
+        data=a.data, imgsz=a.imgsz, epochs=a.epochs, batch=a.batch, project="runs/los", name=a.name,
         patience=30, cos_lr=True, freeze=a.freeze or None,
         mosaic=0.7, close_mosaic=20, mixup=0.0, copy_paste=0.0,
         degrees=5.0, translate=0.15, scale=0.4, shear=0.0, perspective=0.0,
@@ -41,7 +41,7 @@ def main():
         hsv_h=0.01, hsv_s=0.4, hsv_v=0.5,
         max_det=20,
     )
-    best = YOLO(f"runs/rcws/{a.name}/weights/best.pt")
+    best = YOLO(f"runs/los/{a.name}/weights/best.pt")
     print(best.val(data=a.data, imgsz=a.imgsz, split="val"))
     path = best.export(format="onnx", imgsz=a.imgsz, opset=11, simplify=True, dynamic=False)
     print("ONNX:", path)

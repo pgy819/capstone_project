@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# RCWS Stage 1 - Raspberry Pi 5 deploy: packet v2 link to the STM32 + operator web page + launcher.
+# LOS Stage 1 - Raspberry Pi 5 deploy: packet v2 link to the STM32 + operator web page + launcher.
 #
-#   UART: /dev/ttyAMA0 (GPIO14/15, needs dtparam=uart0=on). Override: RCWS_UART=/dev/xxx bash deploy.sh
+#   UART: /dev/ttyAMA0 (GPIO14/15, needs dtparam=uart0=on). Override: LOS_UART=/dev/xxx bash deploy.sh
 #   PC:  ssh -t pgy819@rcwspi.local "curl -fsSL https://raw.githubusercontent.com/pgy819/capstone_project/main/tools/pi/deploy.sh | bash"
 #   Pi:  bash deploy.sh [branch]        (default: main)
 #
-# Installs into ~/rcws_live (earlier deployments ~/rcws, ~/run3 are left alone):
-#   ~/rcws_live/src         git checkout
-#   ~/rcws_live/go.sh       one run: camera + Hailo + STM32 link + web page on :8080 (Ctrl-C saves log/clip)
-#   ~/rcws_live/logs        rlog / rclip / summary per run
+# Installs into ~/los_live (earlier deployments ~/rcws, ~/run3 are left alone):
+#   ~/los_live/src         git checkout
+#   ~/los_live/go.sh       one run: camera + Hailo + STM32 link + web page on :8080 (Ctrl-C saves log/clip)
+#   ~/los_live/logs        rlog / rclip / summary per run
 #   launcher                http://<pi>:8000/  start / stop without SSH (systemd user service)
 set -euo pipefail
 
 BRANCH=${1:-main}
 REPO=https://github.com/pgy819/capstone_project.git
-DEST="$HOME/rcws_live"
+DEST="$HOME/los_live"
 SRC="$DEST/src"
 RPI="$SRC/rpi_tracker"
 
-say() { printf '\n\033[1;34m[rcws]\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33m[rcws] WARNING:\033[0m %s\n' "$*"; }
-die() { printf '\n\033[1;31m[rcws] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+say() { printf '\n\033[1;34m[los]\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m[los] WARNING:\033[0m %s\n' "$*"; }
+die() { printf '\n\033[1;31m[los] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
 # ------------------------------------------------------------------ 1. code
 say "1/6 Fetch code ($BRANCH)"
@@ -51,20 +51,20 @@ fi
 # ------------------------------------------------------------------ 3. build
 say "3/6 Build (a few minutes)"
 cd "$RPI"
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release | grep -E "rcws:" || true
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release | grep -E "los:" || true
 cmake --build build -j4
-ldd build/rcws_vision | grep libhailort >/dev/null || die "Built without HailoRT: sudo apt install hailo-all, rm -rf $RPI/build, then run again."
-ldd build/rcws_vision | grep libcamera >/dev/null || die "Built without libcamera: sudo apt install libcamera-dev, rm -rf $RPI/build, then run again."
-sudo setcap cap_sys_nice+ep build/rcws_vision || warn "setcap failed: runs without real-time priority."
+ldd build/los_vision | grep libhailort >/dev/null || die "Built without HailoRT: sudo apt install hailo-all, rm -rf $RPI/build, then run again."
+ldd build/los_vision | grep libcamera >/dev/null || die "Built without libcamera: sudo apt install libcamera-dev, rm -rf $RPI/build, then run again."
+sudo setcap cap_sys_nice+ep build/los_vision || warn "setcap failed: runs without real-time priority."
 
 # ------------------------------------------------------------------ 4. tests
 say "4/6 Unit tests"
-./build/rcws_tests 2>&1 | tee "$DEST/tests.txt" | grep --line-buffered -E "^\[ FAIL|CHECK|tests," || true
+./build/los_tests 2>&1 | tee "$DEST/tests.txt" | grep --line-buffered -E "^\[ FAIL|CHECK|tests," || true
 if ! grep -q " 0 failed checks" "$DEST/tests.txt"; then
-  if [ "${RCWS_ALLOW_TEST_FAIL:-0}" = 1 ]; then
-    warn "Continuing despite test failures (RCWS_ALLOW_TEST_FAIL=1). Details: $DEST/tests.txt"
+  if [ "${LOS_ALLOW_TEST_FAIL:-0}" = 1 ]; then
+    warn "Continuing despite test failures (LOS_ALLOW_TEST_FAIL=1). Details: $DEST/tests.txt"
   else
-    die "Tests failed. Send $DEST/tests.txt. (To continue anyway: RCWS_ALLOW_TEST_FAIL=1)"
+    die "Tests failed. Send $DEST/tests.txt. (To continue anyway: LOS_ALLOW_TEST_FAIL=1)"
   fi
 fi
 
@@ -72,7 +72,7 @@ fi
 say "5/6 STM32 UART check (Pi GPIO14 TXD -> STM32 PC7, GPIO15 RXD <- PC6, common GND)"
 # Pi 5: GPIO14/15 = PL011 UART0 = /dev/ttyAMA0, only with 'dtparam=uart0=on'.
 #        /dev/serial0 defaults to /dev/ttyAMA10 = the 3-pin DEBUG connector, NOT the GPIO header.
-UART="${RCWS_UART:-}"
+UART="${LOS_UART:-}"
 if [ -z "$UART" ] && [ -e /dev/ttyAMA0 ]; then UART=/dev/ttyAMA0; fi
 if [ -n "$UART" ]; then
   say "UART: $UART (GPIO14/15)"
@@ -97,39 +97,42 @@ cat > "$DEST/go.sh" <<EOS
 #!/usr/bin/env bash
 # one tracking run (from the launcher page or by hand). Ctrl-C / web "Stop" saves log and clip.
 cd "$RPI"
-CFG=\${1:-config/rcws.ini}
+CFG=\${1:-config/los.ini}
 NAME=live_\$(date +%m%d_%H%M%S)
-echo "[rcws] code $COMMIT, config \$CFG, log $DEST/logs/\$NAME.rlog"
+echo "[los] code $COMMIT, config \$CFG, log $DEST/logs/\$NAME.rlog"
 thr=\$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2)
-echo "[rcws] throttled=\$thr \$([ "\$thr" = 0x0 ] && echo OK || echo '!! UNDERVOLTAGE/THROTTLED')"
+echo "[los] throttled=\$thr \$([ "\$thr" = 0x0 ] && echo OK || echo '!! UNDERVOLTAGE/THROTTLED')"
 RC=0
 trap ':' INT
-./build/rcws_vision --config "\$CFG" --source camera --detector hailo $UART_ARGS \\
+./build/los_vision --config "\$CFG" --source camera --detector hailo $UART_ARGS \\
     --log "$DEST/logs/\$NAME.rlog" --clip-seconds $CLIP --preview 8080 --preview-fps 25 --web-root "$RPI/web" || RC=\$?
 trap - INT
-echo "[rcws] rcws_vision exit=\$RC"
+echo "[los] los_vision exit=\$RC"
 mv -f run.rclip "$DEST/logs/\$NAME.rclip" 2>/dev/null || true
 if [ -f "$DEST/logs/\$NAME.rlog" ]; then
-  python3 "$SRC/tools/rcws_log.py" "$DEST/logs/\$NAME.rlog" | tee "$DEST/logs/\$NAME.txt"
+  python3 "$SRC/tools/los_log.py" "$DEST/logs/\$NAME.rlog" | tee "$DEST/logs/\$NAME.txt"
 fi
 EOS
 chmod +x "$DEST/go.sh"
 
 UNIT_DIR="$HOME/.config/systemd/user"
 mkdir -p "$UNIT_DIR"
-sed -e "s|@LAUNCHER@|$RPI/build/rcws_launcher|" -e "s|@GO@|$DEST/go.sh|" -e "s|@LOG@|$DEST/logs/launcher.txt|" \
-  "$SRC/tools/pi/rcws-launcher.service" > "$UNIT_DIR/rcws-launcher.service"
+sed -e "s|@LAUNCHER@|$RPI/build/los_launcher|" -e "s|@GO@|$DEST/go.sh|" -e "s|@LOG@|$DEST/logs/launcher.txt|" \
+  "$SRC/tools/pi/los-launcher.service" > "$UNIT_DIR/los-launcher.service"
+# 이전 이름(rcws-*)으로 설치된 런처 서비스 정리 (포트 8000 충돌 방지)
+systemctl --user disable --now rcws-launcher.service >/dev/null 2>&1 || true
+rm -f "$UNIT_DIR/rcws-launcher.service"
 systemctl --user daemon-reload
-systemctl --user enable rcws-launcher.service >/dev/null
-systemctl --user restart rcws-launcher.service
+systemctl --user enable los-launcher.service >/dev/null
+systemctl --user restart los-launcher.service
 loginctl show-user "$USER" 2>/dev/null | grep -q "Linger=yes" || sudo loginctl enable-linger "$USER" \
   || warn "enable-linger failed: the launcher starts only after login."
 
 # Pi screen: the same web pages in a browser window on the Pi desktop (launcher -> operator page).
-# Started at desktop login (XDG autostart) and by hand: ~/rcws_live/screen.sh
+# Started at desktop login (XDG autostart) and by hand: ~/los_live/screen.sh
 cat > "$DEST/screen.sh" <<'EOS'
 #!/usr/bin/env bash
-# Opens the RCWS pages on the Pi's own monitor. Over SSH: DISPLAY=:0 ~/rcws_live/screen.sh
+# Opens the LOS pages on the Pi's own monitor. Over SSH: DISPLAY=:0 ~/los_live/screen.sh
 export DISPLAY=${DISPLAY:-:0}
 [ -z "${WAYLAND_DISPLAY:-}" ] && [ -S "/run/user/$(id -u)/wayland-0" ] && export WAYLAND_DISPLAY=wayland-0
 B=$(command -v chromium-browser || command -v chromium || command -v firefox || true)
@@ -139,38 +142,40 @@ URL=http://localhost:8000/
 case "$B" in
   *firefox) exec "$B" --new-window "$URL" ;;
   # own profile: no first-run / restore prompts; --app: a plain window without tabs or address bar
-  *) exec "$B" --user-data-dir="$HOME/.config/rcws-screen" --no-first-run --noerrdialogs \
+  *) exec "$B" --user-data-dir="$HOME/.config/los-screen" --no-first-run --noerrdialogs \
           --disable-session-crashed-bubble --password-store=basic --start-maximized --app="$URL" ;;
 esac
 EOS
 chmod +x "$DEST/screen.sh"
 mkdir -p "$HOME/.config/autostart"
-cat > "$HOME/.config/autostart/rcws-screen.desktop" <<EOS
+cat > "$HOME/.config/autostart/los-screen.desktop" <<EOS
 [Desktop Entry]
 Type=Application
-Name=RCWS screen
+Name=LOS screen
 Exec=$DEST/screen.sh
 X-GNOME-Autostart-enabled=true
 EOS
 # desktop icons (double-click): launcher page and operator page in an app window
 DESK="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
+# 이전 이름(rcws-*)의 바탕화면 아이콘·자동 실행 항목 정리
+rm -f "$DESK/rcws-launcher.desktop" "$DESK/rcws-operator.desktop" "$DESK/rcws-show.desktop" "$HOME/.config/autostart/rcws-screen.desktop"
 mkdir -p "$DESK"
-cat > "$DESK/rcws-launcher.desktop" <<EOS
+cat > "$DESK/los-launcher.desktop" <<EOS
 [Desktop Entry]
 Type=Application
-Name=RCWS 런처 (시작/정지)
+Name=시선 안정화 런처 (시작/정지)
 Comment=http://localhost:8000
 Icon=applications-system
 Exec=$DEST/screen.sh
 Terminal=false
 EOS
-cat > "$DESK/rcws-operator.desktop" <<'EOS'
+cat > "$DESK/los-operator.desktop" <<'EOS'
 [Desktop Entry]
 Type=Application
-Name=RCWS 조작 화면
+Name=시선 안정화 조작 화면
 Comment=http://localhost:8080 (tracking must be running)
 Icon=camera-web
-Exec=sh -c 'B=$(command -v chromium-browser || command -v chromium || command -v firefox); exec "$B" --user-data-dir="$HOME/.config/rcws-screen" --no-first-run --start-maximized --app=http://localhost:8080/'
+Exec=sh -c 'B=$(command -v chromium-browser || command -v chromium || command -v firefox); exec "$B" --user-data-dir="$HOME/.config/los-screen" --no-first-run --start-maximized --app=http://localhost:8080/'
 Terminal=false
 EOS
 # exhibition page, one click: starts tracking through the launcher if it is not running yet
@@ -188,23 +193,23 @@ fi
 URL=http://localhost:8080/show
 case "$B" in
   *firefox) exec "$B" --kiosk "$URL" ;;
-  *) exec "$B" --user-data-dir="$HOME/.config/rcws-show" --no-first-run --noerrdialogs \
+  *) exec "$B" --user-data-dir="$HOME/.config/los-show" --no-first-run --noerrdialogs \
           --disable-session-crashed-bubble --password-store=basic --start-fullscreen --app="$URL" ;;
 esac
 EOS
 chmod +x "$DEST/show.sh"
-cat > "$DESK/rcws-show.desktop" <<EOS
+cat > "$DESK/los-show.desktop" <<EOS
 [Desktop Entry]
 Type=Application
-Name=RCWS 전시 화면
+Name=시선 안정화 전시 화면
 Comment=http://localhost:8080/show (starts tracking if needed; F11 leaves full screen)
 Icon=video-display
 Exec=$DEST/show.sh
 Terminal=false
 EOS
-chmod +x "$DESK/rcws-launcher.desktop" "$DESK/rcws-operator.desktop" "$DESK/rcws-show.desktop"
-for f in "$DESK/rcws-launcher.desktop" "$DESK/rcws-operator.desktop" "$DESK/rcws-show.desktop"; do gio set "$f" metadata::trusted true 2>/dev/null || true; done
-SCREEN_NOTE="auto from the next desktop login; now: DISPLAY=:0 ~/rcws_live/screen.sh. Desktop icons: RCWS 런처 / RCWS 조작 화면 / RCWS 전시 화면"
+chmod +x "$DESK/los-launcher.desktop" "$DESK/los-operator.desktop" "$DESK/los-show.desktop"
+for f in "$DESK/los-launcher.desktop" "$DESK/los-operator.desktop" "$DESK/los-show.desktop"; do gio set "$f" metadata::trusted true 2>/dev/null || true; done
+SCREEN_NOTE="auto from the next desktop login; now: DISPLAY=:0 ~/los_live/screen.sh. Desktop icons: 시선 안정화 런처 / 시선 안정화 조작 화면 / 시선 안정화 전시 화면"
 if ! command -v chromium-browser >/dev/null && ! command -v chromium >/dev/null && ! command -v firefox >/dev/null; then
   SCREEN_NOTE="no browser (sudo apt install chromium-browser)"
 fi
@@ -216,7 +221,7 @@ cat <<EOF
   Launcher (start/stop): http://$IP:8000/   (starts at boot)
   Operator page:         http://$IP:8080/   (while tracking runs; several laptops/phones at once)
   Pi screen:             $SCREEN_NOTE
-  Run by hand:           ~/rcws_live/go.sh  (Ctrl-C to stop)
+  Run by hand:           ~/los_live/go.sh  (Ctrl-C to stop)
   STM32 link:            ${UART:-none (see warning above)}
 
 EOF

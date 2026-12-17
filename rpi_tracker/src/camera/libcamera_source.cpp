@@ -16,7 +16,7 @@
 #include "camera/frame_source.hpp"
 #include "common/clock.hpp"
 
-namespace rcws {
+namespace los {
 namespace {
 
 using namespace libcamera;
@@ -240,4 +240,4 @@ std::unique_ptr<IFrameSource> make_libcamera_source(const CameraCfg& cfg) {
   return std::make_unique<LibcameraSource>(cfg);
 }
 
-}  // namespace rcws
+}  // namespace los

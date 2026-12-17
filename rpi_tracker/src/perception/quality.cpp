@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 
-namespace rcws {
+namespace los {
 
 float box_sharpness(const FrameView& f, const RectF& box) {
   if (!f.main_y) return 0;
@@ -72,4 +72,4 @@ bool QualityMonitor::evaluate(const FrameView& f, const RectF* target, bool trac
   return true;
 }
 
-}  // namespace rcws
+}  // namespace los

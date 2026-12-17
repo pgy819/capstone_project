@@ -10,7 +10,7 @@
 #include "sim/synthetic.hpp"
 #include "test_util.hpp"
 
-using namespace rcws;
+using namespace los;
 
 namespace {
 
@@ -97,5 +97,5 @@ TEST(preview_capture_stack) {
   CHECK(checked > 200);
   CHECK(ncc_seen > 200);
   std::printf("  frames with detector snapshot %d, with NCC map %d\n", checked, ncc_seen);
-  if (const char* p = std::getenv("RCWS_PREVIEW_PNG")) cv::imwrite(p, last_img);
+  if (const char* p = std::getenv("LOS_PREVIEW_PNG")) cv::imwrite(p, last_img);
 }

@@ -6,7 +6,7 @@
 #include "common/config.hpp"
 #include "common/types.hpp"
 
-namespace rcws {
+namespace los {
 
 // Per-frame camera controls requested by the pipeline (applied a few frames later
 // by the sensor; the applied values come back in FrameView metadata).
@@ -35,4 +35,4 @@ class IFrameSource {
 
 std::unique_ptr<IFrameSource> make_libcamera_source(const CameraCfg& cfg);  // nullptr if not built
 
-}  // namespace rcws
+}  // namespace los

@@ -8,13 +8,13 @@
 #include "link/uart_link.hpp"
 #include "test_util.hpp"
 
-// after the rcws headers: <termios.h> defines a macro NCC that collides with MeasSrc::NCC
+// after the los headers: <termios.h> defines a macro NCC that collides with MeasSrc::NCC
 #include <fcntl.h>
 #include <pty.h>
 #include <termios.h>
 #include <unistd.h>
 
-using namespace rcws;
+using namespace los;
 
 TEST(link_aim_conversion) {
   AimOut a;

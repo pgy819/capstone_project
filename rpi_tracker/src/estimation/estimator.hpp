@@ -8,7 +8,7 @@
 #include "estimation/camera_model.hpp"
 #include "estimation/imm.hpp"
 
-namespace rcws {
+namespace los {
 
 struct GimbalPose {
   double psi = 0, theta = 0;
@@ -58,4 +58,4 @@ class Estimator {
   InvRangeFilter range_;
 };
 
-}  // namespace rcws
+}  // namespace los

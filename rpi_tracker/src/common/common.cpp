@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace rcws {
+namespace los {
 
 float iou(const RectF& a, const RectF& b) {
   const float x0 = std::max(a.x, b.x), y0 = std::max(a.y, b.y);
@@ -23,4 +23,4 @@ const char* to_string(TrackState s) {
   return "?";
 }
 
-}  // namespace rcws
+}  // namespace los

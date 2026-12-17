@@ -14,7 +14,7 @@
 
 #include "common/clock.hpp"
 
-namespace rcws {
+namespace los {
 namespace {
 
 using namespace hailort;
@@ -172,4 +172,4 @@ std::unique_ptr<IDetector> make_hailo_detector(const DetectorCfg& cfg, std::stri
   return d;
 }
 
-}  // namespace rcws
+}  // namespace los

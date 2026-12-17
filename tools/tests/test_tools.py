@@ -15,7 +15,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, TOOLS)
-import rcws_log as L  # noqa: E402
+import los_log as L  # noqa: E402
 
 MW, MH, LW, LH, N = 1536, 864, 640, 360, 240
 TW, TH = 40, 80
@@ -153,7 +153,7 @@ def main():
         ok &= check("WORSE" in lines.get("ctr err", ""), "noisier run flagged WORSE on centre error")
         ok &= check("WORSE" in lines.get("roi hit%", ""), "missing detections flagged WORSE on ROI hit rate")
         ra = L.read_log(la)
-        ok &= check(len(ra["det"]) == N and len(ra["truth"]) == N, "log round-trips through rcws_log")
+        ok &= check(len(ra["det"]) == N and len(ra["truth"]) == N, "log round-trips through los_log")
     print("ALL OK" if ok else "FAILED")
     sys.exit(0 if ok else 1)
 

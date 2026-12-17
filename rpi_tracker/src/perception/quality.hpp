@@ -9,7 +9,7 @@
 #include "common/config.hpp"
 #include "common/types.hpp"
 
-namespace rcws {
+namespace los {
 
 enum QualFlag : uint8_t { Q_DARK = 1, Q_GLARE = 2, Q_BLUR = 4 };
 
@@ -40,4 +40,4 @@ class QualityMonitor {
 // Mean absolute 4-neighbour Laplacian of the luma inside `box` (inner 60 %, at most ~4000 samples).
 float box_sharpness(const FrameView& f, const RectF& box);
 
-}  // namespace rcws
+}  // namespace los

@@ -5,7 +5,7 @@
 #include "perception/roi.hpp"
 #include "test_util.hpp"
 
-using namespace rcws;
+using namespace los;
 
 static IntrinsicsCfg wide() {
   IntrinsicsCfg c;

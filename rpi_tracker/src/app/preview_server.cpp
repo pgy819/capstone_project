@@ -13,7 +13,7 @@
 #include <sstream>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
-#ifdef RCWS_HAVE_HIGHGUI
+#ifdef LOS_HAVE_HIGHGUI
 #include <opencv2/highgui.hpp>
 #endif
 
@@ -21,7 +21,7 @@
 #include "common/clock.hpp"
 #include "common/rt.hpp"
 
-namespace rcws {
+namespace los {
 namespace {
 
 bool send_all(int fd, const void* p, size_t n) {
@@ -82,7 +82,7 @@ cv::Rect to_rect(const RectF& r, float s) {
 }  // namespace
 
 bool PreviewServer::start(int port, bool window, int cpu, std::string* err) {
-#ifndef RCWS_HAVE_HIGHGUI
+#ifndef LOS_HAVE_HIGHGUI
   if (window) { *err = "built without OpenCV highgui: --window unavailable"; return false; }
 #endif
   window_ = window;
@@ -500,7 +500,7 @@ void PreviewServer::handle_request(Conn& c, std::vector<Conn>& conns) {
     const bool show = path == "/show.mjpg";
     const char* hdr =
         "HTTP/1.0 200 OK\r\nCache-Control: no-cache\r\nConnection: close\r\n"
-        "Content-Type: multipart/x-mixed-replace; boundary=rcwsframe\r\n\r\n";
+        "Content-Type: multipart/x-mixed-replace; boundary=losframe\r\n\r\n";
     c.in.clear();
     if (send_all(c.fd, hdr, std::strlen(hdr))) c.kind = show ? 3 : 1;
     else { ::close(c.fd); c.fd = -1; }
@@ -638,7 +638,7 @@ void PreviewServer::run(int cpu) {
     auto send_mjpg = [&](const cv::Mat& im, int kind) {
       cv::imencode(".jpg", im, jpg, params);
       char hd[128];
-      const int n = std::snprintf(hd, sizeof hd, "--rcwsframe\r\nContent-Type: image/jpeg\r\nContent-Length: %zu\r\n\r\n", jpg.size());
+      const int n = std::snprintf(hd, sizeof hd, "--losframe\r\nContent-Type: image/jpeg\r\nContent-Length: %zu\r\n\r\n", jpg.size());
       for (auto& c : conns) {
         if (c.kind != kind) continue;
         if (!(send_all(c.fd, hd, size_t(n)) && send_all(c.fd, jpg.data(), jpg.size()) && send_all(c.fd, "\r\n", 2))) {
@@ -650,9 +650,9 @@ void PreviewServer::run(int cpu) {
     if (ns > 0) send_mjpg(render_show(last_bgr_, ov), 3);   // exhibition page
     if (nm == 0 && !window_) continue;
     const cv::Mat img = render_preview(last_bgr_, ov, stack_, nm);
-#ifdef RCWS_HAVE_HIGHGUI
+#ifdef LOS_HAVE_HIGHGUI
     if (window_) {
-      cv::imshow("RCWS Stage 1", img);
+      cv::imshow("LOS Stage 1", img);
       cv::waitKey(1);  // lets the window repaint; key presses are ignored (stop with Ctrl-C)
     }
 #endif
@@ -662,4 +662,4 @@ void PreviewServer::run(int cpu) {
   for (auto& c : conns) if (c.fd >= 0) ::close(c.fd);
 }
 
-}  // namespace rcws
+}  // namespace los

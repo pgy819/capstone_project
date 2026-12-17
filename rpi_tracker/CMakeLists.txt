@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(rcws_rpi C CXX)
+project(los_rpi C CXX)
 set(CMAKE_C_STANDARD 99)
 
 set(CMAKE_CXX_STANDARD 20)   # libcamera >= 0.5 headers use std::span
@@ -16,10 +16,10 @@ find_package(OpenCV REQUIRED COMPONENTS core imgproc calib3d imgcodecs)
 find_package(Threads REQUIRED)
 find_package(PkgConfig)
 
-set(RCWS_WITH_LIBCAMERA AUTO CACHE STRING "Build the libcamera frame source (AUTO|ON|OFF)")
-set(RCWS_WITH_HAILO AUTO CACHE STRING "Build the HailoRT detector (AUTO|ON|OFF)")
+set(LOS_WITH_LIBCAMERA AUTO CACHE STRING "Build the libcamera frame source (AUTO|ON|OFF)")
+set(LOS_WITH_HAILO AUTO CACHE STRING "Build the HailoRT detector (AUTO|ON|OFF)")
 
-add_library(rcws_core STATIC
+add_library(los_core STATIC
   src/common/common.cpp
   src/common/config.cpp
   src/estimation/camera_model.cpp
@@ -39,55 +39,55 @@ add_library(rcws_core STATIC
   src/link/uart_link.cpp
   ../stm32_controller/src/link_proto.c   # packet v2: one source shared with the STM32 firmware
 )
-target_include_directories(rcws_core PUBLIC src ../stm32_controller/include ${OpenCV_INCLUDE_DIRS})
-target_link_libraries(rcws_core PUBLIC ${OpenCV_LIBS} Threads::Threads)
+target_include_directories(los_core PUBLIC src ../stm32_controller/include ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(los_core PUBLIC ${OpenCV_LIBS} Threads::Threads)
 
 # ---- libcamera source (Pi 5)
 if(PKG_CONFIG_FOUND)
   pkg_check_modules(LIBCAMERA libcamera)
 endif()
-if(LIBCAMERA_FOUND AND NOT RCWS_WITH_LIBCAMERA STREQUAL "OFF")
-  target_sources(rcws_core PRIVATE src/camera/libcamera_source.cpp)
-  target_include_directories(rcws_core PUBLIC ${LIBCAMERA_INCLUDE_DIRS})
-  target_link_libraries(rcws_core PUBLIC ${LIBCAMERA_LINK_LIBRARIES})
-  target_compile_definitions(rcws_core PUBLIC RCWS_HAVE_LIBCAMERA=1)
-  message(STATUS "rcws: libcamera source ON (${LIBCAMERA_VERSION})")
+if(LIBCAMERA_FOUND AND NOT LOS_WITH_LIBCAMERA STREQUAL "OFF")
+  target_sources(los_core PRIVATE src/camera/libcamera_source.cpp)
+  target_include_directories(los_core PUBLIC ${LIBCAMERA_INCLUDE_DIRS})
+  target_link_libraries(los_core PUBLIC ${LIBCAMERA_LINK_LIBRARIES})
+  target_compile_definitions(los_core PUBLIC LOS_HAVE_LIBCAMERA=1)
+  message(STATUS "los: libcamera source ON (${LIBCAMERA_VERSION})")
 else()
-  target_sources(rcws_core PRIVATE src/camera/libcamera_stub.cpp)
-  message(STATUS "rcws: libcamera source OFF")
+  target_sources(los_core PRIVATE src/camera/libcamera_stub.cpp)
+  message(STATUS "los: libcamera source OFF")
 endif()
 
 # ---- HailoRT detector (Hailo-8)
-if(NOT RCWS_WITH_HAILO STREQUAL "OFF")
+if(NOT LOS_WITH_HAILO STREQUAL "OFF")
   find_package(HailoRT QUIET)
 endif()
 if(HailoRT_FOUND)
-  target_sources(rcws_core PRIVATE src/detect/hailo_detector.cpp)
-  target_link_libraries(rcws_core PUBLIC HailoRT::libhailort)
-  target_compile_definitions(rcws_core PUBLIC RCWS_HAVE_HAILO=1)
-  message(STATUS "rcws: HailoRT detector ON")
+  target_sources(los_core PRIVATE src/detect/hailo_detector.cpp)
+  target_link_libraries(los_core PUBLIC HailoRT::libhailort)
+  target_compile_definitions(los_core PUBLIC LOS_HAVE_HAILO=1)
+  message(STATUS "los: HailoRT detector ON")
 else()
-  message(STATUS "rcws: HailoRT detector OFF")
+  message(STATUS "los: HailoRT detector OFF")
 endif()
 
-add_executable(rcws_vision src/app/main.cpp src/app/preview_server.cpp src/app/web_util.cpp src/app/operator.cpp)
-target_link_libraries(rcws_vision PRIVATE rcws_core)
+add_executable(los_vision src/app/main.cpp src/app/preview_server.cpp src/app/web_util.cpp src/app/operator.cpp)
+target_link_libraries(los_vision PRIVATE los_core)
 # always-on start / stop page (systemd user service, tools/pi/)
-add_executable(rcws_launcher src/app/launcher.cpp src/app/web_util.cpp)
-target_include_directories(rcws_launcher PRIVATE src)
+add_executable(los_launcher src/app/launcher.cpp src/app/web_util.cpp)
+target_include_directories(los_launcher PRIVATE src)
 
 find_package(OpenCV QUIET COMPONENTS highgui)
 if(OpenCV_highgui_FOUND OR TARGET opencv_highgui)
-  target_link_libraries(rcws_vision PRIVATE opencv_highgui)
-  target_compile_definitions(rcws_vision PRIVATE RCWS_HAVE_HIGHGUI=1)
-  message(STATUS "rcws: --window popup ON (OpenCV highgui)")
+  target_link_libraries(los_vision PRIVATE opencv_highgui)
+  target_compile_definitions(los_vision PRIVATE LOS_HAVE_HIGHGUI=1)
+  message(STATUS "los: --window popup ON (OpenCV highgui)")
 else()
-  message(STATUS "rcws: --window popup OFF (no OpenCV highgui)")
+  message(STATUS "los: --window popup OFF (no OpenCV highgui)")
 endif()
 
 # ---- tests (no external framework)
 enable_testing()
-add_executable(rcws_tests
+add_executable(los_tests
   tests/test_main.cpp
   tests/test_geometry.cpp
   tests/test_imm.cpp
@@ -103,5 +103,5 @@ add_executable(rcws_tests
   src/app/web_util.cpp
   src/app/operator.cpp
 )
-target_link_libraries(rcws_tests PRIVATE rcws_core util)   # util: openpty (link test)
-add_test(NAME rcws_tests COMMAND rcws_tests)
+target_link_libraries(los_tests PRIVATE los_core util)   # util: openpty (link test)
+add_test(NAME los_tests COMMAND los_tests)

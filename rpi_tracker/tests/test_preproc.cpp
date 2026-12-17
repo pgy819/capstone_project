@@ -9,7 +9,7 @@
 #include "detect/detector.hpp"
 #include "test_util.hpp"
 
-using namespace rcws;
+using namespace los;
 
 namespace {
 

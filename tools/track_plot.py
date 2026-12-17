@@ -14,7 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from rcws_log import STATES, read_log
+from los_log import STATES, read_log
 
 
 def los_from_pixel(u, v, cfg):

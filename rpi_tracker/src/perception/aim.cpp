@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace rcws {
+namespace los {
 
 const char* to_string(AimMode m) {
   switch (m) {
@@ -64,4 +64,4 @@ AimOut decide_aim(const AimCfg& c, const AimInputs& in) {
   return o;
 }
 
-}  // namespace rcws
+}  // namespace los

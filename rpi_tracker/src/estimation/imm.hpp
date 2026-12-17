@@ -6,7 +6,7 @@
 
 #include "common/config.hpp"
 
-namespace rcws {
+namespace los {
 
 struct Innovation {
   double nu = 0, S = 1;  // innovation and its variance
@@ -60,4 +60,4 @@ class InvRangeFilter {
   double q_ = 0.01;  // [1/m^2 per s]
 };
 
-}  // namespace rcws
+}  // namespace los

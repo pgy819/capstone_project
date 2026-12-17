@@ -5,7 +5,7 @@
 #include "perception/zncc_tracker.hpp"
 #include "test_util.hpp"
 
-using namespace rcws;
+using namespace los;
 
 static cv::Mat scene(double x, double y, double noise, cv::Mat* texture, std::mt19937& rng) {
   cv::Mat bg(400, 600, CV_8UC1, cv::Scalar(110));

@@ -19,7 +19,7 @@
 #include "link/uart_link.hpp"
 #include "perception/aim.hpp"
 
-namespace rcws {
+namespace los {
 
 enum class OpMode : uint8_t { AUTO = 0, MANUAL = 1 };
 const char* to_string(OpMode m);
@@ -70,4 +70,4 @@ class Operator {
   int64_t home_t0_ = 0;
 };
 
-}  // namespace rcws
+}  // namespace los

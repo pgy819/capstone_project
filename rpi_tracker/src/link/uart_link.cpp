@@ -13,7 +13,7 @@
 
 #include "common/clock.hpp"
 
-namespace rcws {
+namespace los {
 
 namespace {
 int16_t sat16(double v, double lim) {
@@ -240,4 +240,4 @@ void UartLink::rx_loop() {
   }
 }
 
-}  // namespace rcws
+}  // namespace los

@@ -10,7 +10,7 @@
 #include "common/config.hpp"
 #include "common/types.hpp"
 
-namespace rcws {
+namespace los {
 
 struct NccResult {
   bool ok = false;
@@ -73,4 +73,4 @@ class ZnccTracker {
   mutable NccDebug dbg_;
 };
 
-}  // namespace rcws
+}  // namespace los

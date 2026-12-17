@@ -1,5 +1,5 @@
 // Binary run log (Sec 12.4). Writer thread drains an SPSC queue so the vision
-// thread never blocks on I/O. Layout is mirrored by tools/rcws_log.py.
+// thread never blocks on I/O. Layout is mirrored by tools/los_log.py.
 //
 // File:   "RCWSLOG\0" | u32 version | u32 cfg_len | cfg text | records...
 // Record: u16 type | u16 payload_len | payload (packed, little-endian)
@@ -14,7 +14,7 @@
 #include "common/spsc_queue.hpp"
 #include "common/types.hpp"
 
-namespace rcws {
+namespace los {
 
 enum class RecType : uint16_t { FRAME = 1, DETBATCH = 2, MEAS = 3, EST = 4, STATE = 5, NCC = 6, NOTE = 7, TRUTH = 8,
                                MOT = 9, AIM = 10, QUAL = 11, TRUTH2 = 12,
@@ -144,4 +144,4 @@ class BinLog {
   std::atomic<uint64_t> dropped_{0};
 };
 
-}  // namespace rcws
+}  // namespace los

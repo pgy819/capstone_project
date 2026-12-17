@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <ctime>
 
-namespace rcws {
+namespace los {
 
 inline int64_t now_ns(clockid_t id = CLOCK_MONOTONIC) {
   timespec ts{};
@@ -21,4 +21,4 @@ inline int64_t boottime_minus_monotonic_ns() {
   return b - (a + (c - a) / 2);
 }
 
-}  // namespace rcws
+}  // namespace los

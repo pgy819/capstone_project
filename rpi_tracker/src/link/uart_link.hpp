@@ -19,7 +19,7 @@
 #include "link_proto.h"
 #include "perception/aim.hpp"
 
-namespace rcws {
+namespace los {
 
 // AimOut -> AIM frame. lead_s: extra prediction beyond aim.t (aim.psi is already the estimate at
 // processing time); clamped to [0, 0.1] s. HOLD sends zero error and zero rate.
@@ -64,7 +64,7 @@ class UartLink {
   struct PosView { bool valid = false; int64_t t_rx = 0; LinkPos_t p{}; uint32_t frames = 0; };
   PosView pos_last() const;
 
-  // Stage 2 (rcws5 firmware, 12-10): state 10 Hz + legs 2 Hz; command levelling on / off / restart
+  // Stage 2 (los5 firmware, 12-10): state 10 Hz + legs 2 Hz; command levelling on / off / restart
   struct S2View { bool valid = false; int64_t t_rx = 0; LinkS2_t s{}; bool legs_valid = false; int64_t t_legs = 0; LinkS2Legs_t legs{}; };
   S2View s2_last() const;
   void send_s2cmd(uint8_t cmd);
@@ -92,4 +92,4 @@ class UartLink {
   std::atomic<uint8_t> s2_seq_{0};
 };
 
-}  // namespace rcws
+}  // namespace los

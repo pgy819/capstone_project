@@ -17,7 +17,7 @@
 #include "camera/frame_source.hpp"
 #include "detect/detector.hpp"
 
-namespace rcws {
+namespace los {
 
 class ClipRecorder {
  public:
@@ -77,4 +77,4 @@ class ReplayDetector final : public IDetector {
   std::multimap<uint32_t, DetectionBatch> by_consumed_;
 };
 
-}  // namespace rcws
+}  // namespace los

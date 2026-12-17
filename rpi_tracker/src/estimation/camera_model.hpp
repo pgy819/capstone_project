@@ -7,7 +7,7 @@
 
 #include "common/config.hpp"
 
-namespace rcws {
+namespace los {
 
 struct Los {
   double psi = 0, theta = 0;  // absolute azimuth / elevation [rad]
@@ -38,4 +38,4 @@ class CameraModel {
   cv::Vec3d d_cam_;      // optical-centre offset, camera frame [m]
 };
 
-}  // namespace rcws
+}  // namespace los

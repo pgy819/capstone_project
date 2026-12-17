@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace rcws {
+namespace los {
 
 template <typename T>
 class SpscQueue {
@@ -43,4 +43,4 @@ class SpscQueue {
   alignas(64) std::atomic<size_t> tail_{0};
 };
 
-}  // namespace rcws
+}  // namespace los

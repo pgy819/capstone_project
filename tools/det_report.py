@@ -4,7 +4,7 @@
     python3 det_report.py v2.rlog v3.rlog [--thr 0.30]
 
 For a fair detector A/B, run both versions on the same frames:
-    rcws_vision --source replay:run.rclip --detector hailo --log v3.rlog   (live NPU on recorded frames)
+    los_vision --source replay:run.rclip --detector hailo --log v3.rlog   (live NPU on recorded frames)
 (--detector replay:... re-injects the recorded boxes and cannot compare detectors.)
 
 Metrics
@@ -26,7 +26,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rcws_log import read_log  # noqa: E402
+from los_log import read_log  # noqa: E402
 
 TRACK, COAST = 2, 3
 

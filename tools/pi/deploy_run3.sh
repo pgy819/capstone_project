@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# RCWS Stage 1 - run 3 배포 스크립트 (Raspberry Pi 5에서 실행)
+# LOS Stage 1 - run 3 배포 스크립트 (Raspberry Pi 5에서 실행)
 #   코드: github.com/pgy819/capstone_project 태그 stage1-v3.1-run2 (공개 저장소, 로그인 불필요)
 #   설치 위치: ~/run3   (이전 배포본 ~/rcws 는 건드리지 않음)
 #
@@ -58,20 +58,20 @@ fi
 # ---------------------------------------------------------------- 3. 빌드
 say "3/5 빌드 (몇 분 걸립니다)"
 cd "$RPI"
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release | grep -E "rcws:" || true
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release | grep -E "los:" || true
 cmake --build build -j4
 # libcamera / Hailo가 빠진 빌드는 run 3에 쓸 수 없음 (개발 PC용 합성 빌드가 됨)
-ldd build/rcws_vision | grep libhailort >/dev/null \
+ldd build/los_vision | grep libhailort >/dev/null \
   || die "HailoRT 없이 빌드되었습니다. 'sudo apt install hailo-all' 후 rm -rf $RPI/build 하고 다시 실행하세요."
-ldd build/rcws_vision | grep libcamera >/dev/null \
+ldd build/los_vision | grep libcamera >/dev/null \
   || die "libcamera 없이 빌드되었습니다. 'sudo apt install libcamera-dev' 후 rm -rf $RPI/build 하고 다시 실행하세요."
 
 # ---------------------------------------------------------------- 4. 시험
 say "4/5 단위 시험 ($TESTS tests, 0 failed checks 이어야 함)"
 # 진행 상황을 한 줄씩 보여 주고(Pi에서 몇 분 걸림), 전체 출력은 파일로 남김
-./build/rcws_tests 2>&1 | tee "$DEST/tests.txt" | grep --line-buffered -E "^\[ RUN|^\[ FAIL|CHECK|tests,"  \
+./build/los_tests 2>&1 | tee "$DEST/tests.txt" | grep --line-buffered -E "^\[ RUN|^\[ FAIL|CHECK|tests,"  \
   || die "시험 실패. $DEST/tests.txt 내용과 함께 알려 주세요."
-sudo setcap cap_sys_nice+ep build/rcws_vision || say "setcap 실패: 실시간 우선순위 없이 실행됩니다."
+sudo setcap cap_sys_nice+ep build/los_vision || say "setcap 실패: 실시간 우선순위 없이 실행됩니다."
 
 # ---------------------------------------------------------------- 5. 실행 스크립트
 say "5/5 실행 스크립트 생성: $DEST/go.sh"
@@ -79,10 +79,10 @@ MEM_GB=$(awk '/MemTotal/ {printf "%d", $2/1048576}' /proc/meminfo)
 CLIP=$([ "$MEM_GB" -ge 6 ] && echo 3 || echo 2)   # 클립 1초 ≈ 280 MB
 cat > "$DEST/go.sh" <<EOF
 #!/usr/bin/env bash
-# run 3 실행. 인자로 설정 파일을 줄 수 있음: ~/run3/go.sh config/rcws_lin.ini
+# run 3 실행. 인자로 설정 파일을 줄 수 있음: ~/run3/go.sh config/los_lin.ini
 set -e
 cd "$RPI"
-CFG=\${1:-config/rcws.ini}
+CFG=\${1:-config/los.ini}
 STAMP=\$(date +%m%d_%H%M%S)
 NAME=run3_\$(basename "\$CFG" .ini)_\$STAMP
 echo "[run3] code $TAG ($COMMIT), config \$CFG, log $DEST/logs/\$NAME.rlog"
@@ -92,18 +92,18 @@ thr() {  # 0x0 이 아니면 경고: 0x1/0x10000 저전압, 0x4/0x40000 스로�
 }
 thr
 RC=0
-trap ':' INT   # Ctrl-C는 rcws_vision만 끝내고, 아래 정리·요약은 계속 실행
-./build/rcws_vision --config "\$CFG" --source camera --detector hailo \\
+trap ':' INT   # Ctrl-C는 los_vision만 끝내고, 아래 정리·요약은 계속 실행
+./build/los_vision --config "\$CFG" --source camera --detector hailo \\
     --log "$DEST/logs/\$NAME.rlog" --clip-seconds $CLIP --preview 8080 --preview-view $VIEW || RC=\$?
 trap - INT
-echo "[run3] rcws_vision exit=\$RC  (0 정상, 130 Ctrl-C, 139 세그폴트, 137 강제 종료, 1/2 오류 메시지 참조)"
+echo "[run3] los_vision exit=\$RC  (0 정상, 130 Ctrl-C, 139 세그폴트, 137 강제 종료, 1/2 오류 메시지 참조)"
 mv -f run.rclip "$DEST/logs/\$NAME.rclip" 2>/dev/null || true
 thr
 if [ -f "$DEST/logs/\$NAME.rlog" ]; then
-  python3 "$SRC/tools/rcws_log.py" "$DEST/logs/\$NAME.rlog" | tee "$DEST/logs/\$NAME.txt"
+  python3 "$SRC/tools/los_log.py" "$DEST/logs/\$NAME.rlog" | tee "$DEST/logs/\$NAME.txt"
   echo "[run3] 저장: $DEST/logs/\$NAME.{rlog,rclip,txt}"
 else
-  echo "[run3] 로그가 없습니다: rcws_vision이 시작 단계에서 끝났습니다(위 exit 값 참조)."
+  echo "[run3] 로그가 없습니다: los_vision이 시작 단계에서 끝났습니다(위 exit 값 참조)."
 fi
 EOF
 chmod +x "$DEST/go.sh"

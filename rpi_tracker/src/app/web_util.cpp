@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace rcws::web {
+namespace los::web {
 
 namespace {
 uint32_t rol(uint32_t v, int n) { return (v << n) | (v >> (32 - n)); }
@@ -190,4 +190,4 @@ std::string json_escape(const std::string& s) {
   return o;
 }
 
-}  // namespace rcws::web
+}  // namespace los::web

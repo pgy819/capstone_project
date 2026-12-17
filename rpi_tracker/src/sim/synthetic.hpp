@@ -13,7 +13,7 @@
 #include "camera/frame_source.hpp"
 #include "detect/detector.hpp"
 
-namespace rcws {
+namespace los {
 
 // v4: additional phones for the multi-target scenarios (A-D)
 struct SynthObj {
@@ -41,7 +41,7 @@ struct SynthTraj {
   double p_false = -1;                    // oracle false alarms per request (-1: OracleCfg value)
 };
 
-// Named scenarios for tests and the demo (rcws_vision --source synthetic --scenario NAME):
+// Named scenarios for tests and the demo (los_vision --source synthetic --scenario NAME):
 // sine, parallel, cross, merge, pillar, longocc, exit, dark, clutter
 SynthTraj make_scenario(const std::string& name, const CameraCfg& cam, int* frames, bool* ok);
 const char* scenario_names();
@@ -105,4 +105,4 @@ class OracleDetector final : public IDetector {
   std::deque<std::pair<uint32_t, DetectionBatch>> pending_;  // ready_at_seq, batch
 };
 
-}  // namespace rcws
+}  // namespace los

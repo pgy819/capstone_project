@@ -18,7 +18,7 @@
 #include "perception/zncc_tracker.hpp"
 #include "record/binlog.hpp"
 
-namespace rcws {
+namespace los {
 
 enum class StateReason : uint8_t {
   NONE = 0, DET_ACQUIRE, SPRT_ACCEPT, SPRT_REJECT, ACQ_TIMEOUT, NO_MEAS, NCC_ONLY, MEAS_BACK,
@@ -195,4 +195,4 @@ class Perception {
   std::vector<int> batch_ids_;        // board id per detection of the batch being handled
 };
 
-}  // namespace rcws
+}  // namespace los

@@ -6,7 +6,7 @@
 #include "common/config.hpp"
 #include "common/types.hpp"
 
-namespace rcws {
+namespace los {
 
 // Scale-normalised square ROI around the predicted target (Sec 3.5 eq.).
 // Returned rect is clamped inside the image (shifted, not shrunk, when possible).
@@ -21,4 +21,4 @@ cv::Rect person_hand_roi(const RectF& person, int img_w, int img_h);
 
 cv::Rect clamp_shift(cv::Rect r, int img_w, int img_h);
 
-}  // namespace rcws
+}  // namespace los

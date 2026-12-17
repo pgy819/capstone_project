@@ -264,7 +264,7 @@ function onS2(v) {
   const btn = $("lvl"), rs = $("restart");
   if (!v) {
     $("s2state").className = "search"; $("s2state").textContent = "하단부 정보 없음";
-    $("s2note").textContent = "STM32가 5축 통합 펌웨어(rcws5)가 아니거나 연결되지 않았습니다.";
+    $("s2note").textContent = "STM32가 5축 통합 펌웨어(los5)가 아니거나 연결되지 않았습니다.";
     $("badge2").className = "badge search"; $("badge2").textContent = "하단부 –";
     btn.disabled = rs.disabled = true;
     for (const k of ["base", "err", "t3", "t4", "t5", "volt", "drops"]) $(k).textContent = "–";
@@ -407,7 +407,7 @@ function diagnose() {
   const rows = [];
   const add = (lvl, name, val, hint) => rows.push([lvl, name, val, lvl === "good" ? "" : hint || ""]);
   const wsOk = ws && ws.readyState === 1 && performance.now() - lastMsg < 2000;
-  add(wsOk ? "good" : "bad", "웹 연결", wsOk ? "정상" : "끊김", "라즈베리파이 프로그램이 꺼졌거나 재시작 중. 아래 '프로그램 재시작' 또는 바탕화면 'RCWS 전시 화면'");
+  add(wsOk ? "good" : "bad", "웹 연결", wsOk ? "정상" : "끊김", "라즈베리파이 프로그램이 꺼졌거나 재시작 중. 아래 '프로그램 재시작' 또는 바탕화면 '시선 안정화 전시 화면'");
   if (!wsOk) return render(rows);
 
   const fps = st.fps || 0;
@@ -415,7 +415,7 @@ function diagnose() {
       "카메라 리본 케이블 확인. 계속 0이면 '프로그램 재시작'");
   const L = st.link || {};
   if (!L.open) add("bad", "STM32 연결", "포트 없음", "STM32 USB/UART 배선(PC6·PC7) 확인 후 '프로그램 재시작'");
-  else if (!L.fresh) add("bad", "STM32 연결", "응답 없음", "STM32 전원 확인, NUCLEO 검은 RESET 버튼. 펌웨어가 rcws5인지 확인");
+  else if (!L.fresh) add("bad", "STM32 연결", "응답 없음", "STM32 전원 확인, NUCLEO 검은 RESET 버튼. 펌웨어가 los5인지 확인");
   else {
     const f = L.flags || 0;
     add(f & 2 ? "warn" : "good", "STM32 연결", f & 2 ? "명령 끊김(0.5 s+)" : `정상 · CRC 오류 ${L.crc_err || 0}`, "라즈베리파이 ↔ STM32 UART 선 접촉 확인");
@@ -431,7 +431,7 @@ function diagnose() {
   }
 
   const v = st.s2;
-  if (!v) add(L.fresh ? "warn" : "bad", "하단부", "정보 없음", "STM32 펌웨어가 rcws5가 아님 (VS Code → PlatformIO → rcws5 → Upload)");
+  if (!v) add(L.fresh ? "warn" : "bad", "하단부", "정보 없음", "STM32 펌웨어가 los5가 아님 (VS Code → PlatformIO → los5 → Upload)");
   else {
     const flt = v.fault !== "none";
     add(flt || v.state === "ESTOP" ? "bad" : v.state === "RUN" || !v.level ? "good" : "warn", "하단 상태",

@@ -5,7 +5,7 @@
 ```
 rpi_tracker/
   CMakeLists.txt             빌드 (STM32와 공유하는 패킷 코드 ../stm32_controller/src/link_proto.c 포함)
-  config/rcws.ini            런타임 설정 ([measure] 표시는 보정값으로 교체)
+  config/los.ini            런타임 설정 ([measure] 표시는 보정값으로 교체)
   src/common/                타입, 설정(INI), 시계, SPSC 큐, 스레드 배치
   src/camera/                libcamera 소스 (main 1536x864 + lores 640x360, AE off, 수동 초점)
   src/detect/                비동기 검출기 인터페이스, HailoRT 검출기, 전처리/좌표 역사상
@@ -14,11 +14,11 @@ rpi_tracker/
   src/link/                  STM32 UART 링크 (패킷 v2, CRC-16, 양방향)
   src/record/                바이너리 로그(.rlog), RAM 클립 기록·재생(.rclip)
   src/sim/                   합성 장면 + 오라클 검출기 (하드웨어 없이 개발·시험)
-  src/app/                   rcws_vision(본체), 웹 화면 서버, rcws_launcher(시작/종료 페이지)
+  src/app/                   los_vision(본체), 웹 화면 서버, los_launcher(시작/종료 페이지)
   src/control/               조준 보조: 서보 지연 보정, 릴레이 자동 튜닝, 표적 절대 방위 알파-베타(Best)
   web/index.html             운용자 웹 화면 (:8080/)
   web/show.html              전시 화면 (:8080/show): 큰 카메라 화면(잠금 표적만 박스), 처리 속도, 모터 상태
-  tests/                     단위·시나리오 시험 (rcws_tests)
+  tests/                     단위·시나리오 시험 (los_tests)
 ```
 
 아래 1~7절은 개발 순서대로 쌓인 기록이고, 현재 동작은 8절(v5, 12월 실기 튜닝)까지 모두 포함한 상태입니다.
@@ -30,26 +30,26 @@ sudo apt install -y cmake g++ pkg-config libopencv-dev libcamera-dev hailo-all p
 cd rpi_tracker
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j4
-./build/rcws_tests                       # 50 tests, 0 failed checks 이어야 함
-sudo setcap cap_sys_nice+ep build/rcws_vision   # SCHED_FIFO 허용 (Core 1, 우선순위 70)
+./build/los_tests                       # 50 tests, 0 failed checks 이어야 함
+sudo setcap cap_sys_nice+ep build/los_vision   # SCHED_FIFO 허용 (Core 1, 우선순위 70)
 ```
 
 CMake 출력에서 `libcamera source ON`, `HailoRT detector ON`을 확인한다. HailoRT는 **4.x 계열(4.20 이상)**이어야 한다. Hailo-8은 5.x 계열의 대상이 아니다. 개발 PC(x86)에서도 libcamera·HailoRT 없이 빌드되며, 이때는 합성 장면으로 전체 파이프라인을 돌릴 수 있다.
 
-**검출 모델.** 맞춤 2-클래스 HEF(§3.4, §3.11)를 학습하기 전까지는 Hailo Model Zoo의 COCO 사전학습 YOLOv8s HEF(Hailo-8용, NMS 포함)를 `models/yolov8s_h8.hef`로 둔다. COCO 클래스 0 = person, 67 = cell phone이며 `config/rcws.ini`의 `class_person`, `class_phone`에 이미 맞춰져 있다. 입력 크기는 HEF에서 자동으로 읽는다(Model Zoo 기본 640×640).
+**검출 모델.** 맞춤 2-클래스 HEF(§3.4, §3.11)를 학습하기 전까지는 Hailo Model Zoo의 COCO 사전학습 YOLOv8s HEF(Hailo-8용, NMS 포함)를 `models/yolov8s_h8.hef`로 둔다. COCO 클래스 0 = person, 67 = cell phone이며 `config/los.ini`의 `class_person`, `class_phone`에 이미 맞춰져 있다. 입력 크기는 HEF에서 자동으로 읽는다(Model Zoo 기본 640×640).
 
 ## 2. 실행
 
 ```bash
 # 실기: 카메라 + Hailo-8, 로그 기록, 마지막 3초 원본 프레임을 RAM에 보관했다가 종료 시 저장
-./build/rcws_vision --config config/rcws.ini --source camera --detector hailo \
+./build/los_vision --config config/los.ini --source camera --detector hailo \
                     --log run.rlog --clip-seconds 3
 
 # 하드웨어 없이: 합성 장면 + 오라클 검출기 (참값 TRUTH가 로그에 함께 기록됨)
-./build/rcws_vision --config config/rcws.ini --source synthetic --detector oracle --frames 1200 --log syn.rlog
+./build/los_vision --config config/los.ini --source synthetic --detector oracle --frames 1200 --log syn.rlog
 
 # 재생: 기록한 클립과 그때의 검출 결과로 같은 파이프라인을 다시 실행 (A/B 비교)
-./build/rcws_vision --config config/rcws.ini --source replay:run.rclip --detector replay:run.rlog --log replay.rlog
+./build/los_vision --config config/los.ini --source replay:run.rclip --detector replay:run.rlog --log replay.rlog
 ```
 
 콘솔에는 주기적으로 상태, 처리율, 처리시간(평균/최대), 프레임 누락, 추정 시선각·각속도·거리가 출력된다. Ctrl-C로 끝내면 클립을 저장하고 통계를 출력한다.
@@ -70,11 +70,11 @@ CMake 출력에서 `libcamera source ON`, `HailoRT detector ON`을 확인한다.
 
 ```bash
 cd tools
-python3 rcws_log.py run.rlog          # 프레임 간격·누락, 처리시간 p50/p99, 상태 점유율·전이, 검출 지연, 측정 채택률
+python3 los_log.py run.rlog          # 프레임 간격·누락, 처리시간 p50/p99, 상태 점유율·전이, 검출 지연, 측정 채택률
 python3 track_plot.py run.rlog        # run.png: 상태/각도/오차/ZNCC/처리시간 그래프
 ```
 
-로그에 참값(TRUTH)이 있으면(합성 장면, 이후 모니터 시험대) 추정 오차 RMS·p95[mrad]와 측정 오차[px]가 출력된다. `rcws_log.read_log()`는 numpy 구조체 배열을 반환하므로 노트북에서 바로 분석할 수 있다.
+로그에 참값(TRUTH)이 있으면(합성 장면, 이후 모니터 시험대) 추정 오차 RMS·p95[mrad]와 측정 오차[px]가 출력된다. `los_log.read_log()`는 numpy 구조체 배열을 반환하므로 노트북에서 바로 분석할 수 있다.
 
 ## 4. Step 1 보정 절차 (기획서 §12.3의 1–4번)
 
@@ -129,7 +129,7 @@ v2(태그 `stage1-v2-cpp`)와 같은 구조에 아래만 추가했다. 런타임
 | 맞춤 2-클래스 모델 데이터셋 추출 (ROI 크롭 분포 + NCC 보강 + 캘리브레이션 셋) | `tools/model/export_dataset.py` | 오프라인 | — |
 | YOLOv8 미세조정 + ONNX 출력 | `tools/model/train_yolo.py` | 오프라인 (GPU PC) | — |
 | 도메인 캘리브레이션 HEF 컴파일 | `tools/model/hailo/compile_hef.sh` | 오프라인 (Hailo SW Suite) | — |
-| 맞춤 HEF용 설정 | `config/rcws_custom2cls.ini` | — | `rcws.ini` 사용 |
+| 맞춤 HEF용 설정 | `config/los_custom2cls.ini` | — | `los.ini` 사용 |
 | 검출기 A/B 지표 (검출률·중심 오차·정지 지터·처리시간, 나빠지면 WORSE 표시) | `tools/det_report.py` | — | — |
 
 개발 PC(x86) 측정, 864×864 ROI → 640×640: v2 3.37 ms, v3 2.44 ms(×1.38), v3+bilinear 0.68 ms(×4.97). v2 대비 픽셀 평균차 0.07, 표적 중심 역사상 차이 ≤ 0.04 px. **Pi 5 실측은 아직 없다.**
@@ -137,22 +137,22 @@ v2(태그 `stage1-v2-cpp`)와 같은 구조에 아래만 추가했다. 런타임
 ### A/B 절차 (같은 프레임으로 비교)
 ```bash
 # 1) 실기 녹화 (클립 + 로그)
-./build/rcws_vision --config config/rcws.ini --source camera --detector hailo --log base.rlog --clip-seconds 2
+./build/los_vision --config config/los.ini --source camera --detector hailo --log base.rlog --clip-seconds 2
 # 2) 같은 클립에 대해 설정만 바꿔 NPU로 재검출 (--detector replay 는 기록된 박스를 재주입하므로 검출기 비교 불가)
-./build/rcws_vision --config config/rcws.ini        --source replay:run.rclip --detector hailo --log a.rlog
-./build/rcws_vision --config config/rcws_lin.ini    --source replay:run.rclip --detector hailo --log b.rlog
+./build/los_vision --config config/los.ini        --source replay:run.rclip --detector hailo --log a.rlog
+./build/los_vision --config config/los_lin.ini    --source replay:run.rclip --detector hailo --log b.rlog
 python3 tools/det_report.py a.rlog b.rlog
 ```
 
 ### 맞춤 모델 파이프라인 — 보류 (사용하지 않음)
-> 개발 제약(기획서 V2.6 부록 B.11): 모델 학습·HEF 재컴파일과 추가 구매가 필요한 선택은 제외한다. 검출기는 Model Zoo COCO HEF로 고정하고, `tools/model/`과 `config/rcws_custom2cls.ini`는 보존만 한다. 검출 개선은 설정 A/B(임계값, `roi.k_s`, 검출 주기, 전처리 플래그)와 Model Zoo 사전 컴파일 HEF 교체로 한정한다.
+> 개발 제약(기획서 V2.6 부록 B.11): 모델 학습·HEF 재컴파일과 추가 구매가 필요한 선택은 제외한다. 검출기는 Model Zoo COCO HEF로 고정하고, `tools/model/`과 `config/los_custom2cls.ini`는 보존만 한다. 검출 개선은 설정 A/B(임계값, `roi.k_s`, 검출 주기, 전처리 플래그)와 Model Zoo 사전 컴파일 HEF 교체로 한정한다.
 
 ```bash
 python3 tools/model/export_dataset.py --run run1.rclip:run1.rlog --run run2.rclip:run2.rlog \
         -o ds --ncc-fill --roi-crops 3 --calib 1024 --blur 0.2      # Pi 또는 PC
 python3 tools/model/train_yolo.py ds/data.yaml --model yolov8s.pt     # GPU PC
-tools/model/hailo/compile_hef.sh runs/rcws/rcws_2cls/weights/best.onnx ds/calib   # Hailo SW Suite
-cp rcws_2cls_h8.hef rpi/models/ && ./build/rcws_vision --config config/rcws_custom2cls.ini ...
+tools/model/hailo/compile_hef.sh runs/los/los_2cls/weights/best.onnx ds/calib   # Hailo SW Suite
+cp los_2cls_h8.hef rpi/models/ && ./build/los_vision --config config/los_custom2cls.ini ...
 python3 tools/tests/test_tools.py     # 도구 자체 시험 (numpy + opencv-python만 필요)
 ```
 세션 분할: 녹화 1개 = 촬영 세션 1개. `--run`을 둘 이상 주면 마지막(또는 `--val-run`) 세션이 통째로 검증에 간다. 유사 물체만 찍은 녹화는 `--neg-run decoys.rclip`으로 라벨 없이 넣는다. 설계 근거: 상세설계기획서 V2.6 부록 B.6.
@@ -190,17 +190,17 @@ python3 tools/tests/test_tools.py     # 도구 자체 시험 (numpy + opencv-pyt
 
 ### 시나리오 실행 (시연 영상용)
 ```bash
-./build/rcws_vision --source synthetic --detector oracle --scenario cross --preview 8080      # 브라우저로 보기
-./build/rcws_vision --source synthetic --detector oracle --scenario exit --record rec_exit       # 30 fps 프레임 저장
+./build/los_vision --source synthetic --detector oracle --scenario cross --preview 8080      # 브라우저로 보기
+./build/los_vision --source synthetic --detector oracle --scenario exit --record rec_exit       # 30 fps 프레임 저장
 ffmpeg -framerate 30 -i rec_exit/f_%05d.jpg -pix_fmt yuv420p exit.mp4
-python3 tools/rcws_log.py run.rlog       # 조준 출력 점유율·HOLD 이유, 트랙 상태 전이, 화질 플래그 요약
+python3 tools/los_log.py run.rlog       # 조준 출력 점유율·HOLD 이유, 트랙 상태 전이, 화질 플래그 요약
 ```
 시나리오: `sine parallel cross merge pillar longocc exit dark clutter`. 화면에는 트랙 ID·상태·우선순위, 잠금(자홍 이중 박스), 지정 표적(`*`), 나간 방향 화살표, 셋째 줄에 조준 출력과 HOLD 이유·화질 플래그가 나온다.
 
 ### 시험 결과 (개발 PC, 합성 장면)
-`./build/rcws_tests` 35개(기존 21 + 시나리오·보드·게이트 14) 모두 통과. STM32 감시기는 `stm32_controller/tests/test_guard.c`(호스트 C 시험).
+`./build/los_tests` 35개(기존 21 + 시나리오·보드·게이트 14) 모두 통과. STM32 감시기는 `stm32_controller/tests/test_guard.c`(호스트 C 시험).
 
-시드 10개 반복(`RCWS_SWEEP=10 ./build/rcws_tests`, 장면 배경·검출 잡음·누락·오검출이 매번 다름):
+시드 10개 반복(`LOS_SWEEP=10 ./build/los_tests`, 장면 배경·검출 잡음·누락·오검출이 매번 다름):
 
 | 시나리오 | 내용 | 표적이 다른 휴대폰으로 넘어간 실행 | 표적 트랙 ID가 바뀐 실행 |
 |---|---|---|---|
@@ -230,5 +230,5 @@ python3 tools/rcws_log.py run.rlog       # 조준 출력 점유율·HOLD 이유,
 | 최신 프레임만 처리 | 대기열에 쌓인 오래된 프레임을 버려 근거리 지연 누적 제거 | `camera/libcamera_source.cpp` |
 | 서보 실제 위치 (nucleo_f401re 펌웨어) | STM32가 보내는 측정 위치(POS 프레임)로 짐벌 각을 씀. 없으면 "목표 + 지연" 방식으로 자동 대체. 조작 화면 스위치 | `link/uart_link.*` |
 | Lock-On | 잠근 표적이 사라질 때까지 추적, 다음 표적은 화면 가운데에 가장 가까운 대상 | `perception/perception.cpp` |
-| 전시 화면 | `/show`, `/show.mjpg`(잠금 표적만 모서리 박스). Pi 바탕화면 "RCWS 전시 화면" 아이콘(추적이 꺼져 있으면 런처로 시작) | `app/preview_server.cpp`, `web/show.html`, `tools/pi/deploy.sh` |
+| 전시 화면 | `/show`, `/show.mjpg`(잠금 표적만 모서리 박스). Pi 바탕화면 "시선 안정화 전시 화면" 아이콘(추적이 꺼져 있으면 런처로 시작) | `app/preview_server.cpp`, `web/show.html`, `tools/pi/deploy.sh` |
 | 시연 안전 | 표적 10 s 없으면 정면 복귀, 가장자리 박스 보정 절반 | `main.cpp` |

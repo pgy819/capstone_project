@@ -1,6 +1,6 @@
-# systemd user service for the RCWS start / stop page (installed by deploy.sh with paths filled in)
+# systemd user service for the LOS start / stop page (installed by deploy.sh with paths filled in)
 [Unit]
-Description=RCWS Stage 1 launcher page (:8000)
+Description=LOS Stage 1 launcher page (:8000)
 After=network-online.target
 
 [Service]

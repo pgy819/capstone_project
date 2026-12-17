@@ -4,7 +4,7 @@
 #include <opencv2/calib3d.hpp>
 #include <vector>
 
-namespace rcws {
+namespace los {
 namespace {
 
 cv::Matx33d rot_rpy(double roll, double pitch, double yaw) {
@@ -97,4 +97,4 @@ cv::Point2d CameraModel::rad_per_px(double u, double v) const {
   return {std::abs(bx.psi - a.psi), std::abs(by.theta - a.theta)};
 }
 
-}  // namespace rcws
+}  // namespace los

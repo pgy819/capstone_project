@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace rcws {
+namespace los {
 
 Estimator::Estimator(const Config& cfg, const CameraModel& cam, GimbalAt gimbal)
     : cfg_(cfg), cam_(cam), gimbal_(std::move(gimbal)), psi_(cfg.est, true), theta_(cfg.est, false) {}
@@ -110,4 +110,4 @@ bool Estimator::predict_pixel(int64_t t_ns, cv::Point2d* px, double* sigma_px) c
   return true;
 }
 
-}  // namespace rcws
+}  // namespace los

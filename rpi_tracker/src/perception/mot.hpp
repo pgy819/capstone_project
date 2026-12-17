@@ -23,7 +23,7 @@
 #include "common/config.hpp"
 #include "common/types.hpp"
 
-namespace rcws {
+namespace los {
 
 enum class MotState : uint8_t { TENTATIVE = 0, CONFIRMED, OVERLAP, OCCLUDED, EXITING, AMBIGUOUS, LOST };
 const char* to_string(MotState s);
@@ -127,4 +127,4 @@ class TrackBoard {
 // Returns for each row the assigned column or -1. Pairs whose cost >= max_cost are dropped.
 std::vector<int> hungarian(const std::vector<double>& cost, int rows, int cols, double max_cost);
 
-}  // namespace rcws
+}  // namespace los

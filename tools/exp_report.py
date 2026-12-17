@@ -21,7 +21,7 @@ import sys
 
 import numpy as np
 
-from rcws_log import read_log
+from los_log import read_log
 from track_plot import los_from_pixel
 
 CPR = 4096 / (2 * np.pi)            # servo counts per rad

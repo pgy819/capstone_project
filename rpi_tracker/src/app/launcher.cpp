@@ -1,11 +1,11 @@
-// rcws_launcher - tiny always-on web page to start / stop the tracking program without SSH.
+// los_launcher - tiny always-on web page to start / stop the tracking program without SSH.
 //
-//   rcws_launcher --port 8000 --cmd "$HOME/rcws/go.sh" --log $HOME/rcws/logs/launcher.txt
+//   los_launcher --port 8000 --cmd "$HOME/los_live/go.sh" --log $HOME/los_live/logs/launcher.txt
 //
 // Page http://<pi>:8000/ : start / stop buttons, running time, last lines of the program output and a
-// link to the operator page (rcws_vision --preview 8080). Stop = SIGINT to the program's process group
-// (rcws_vision saves its log and clip as with Ctrl-C), SIGTERM after 8 s, SIGKILL after 12 s.
-// Runs as a systemd user service (tools/pi/rcws-launcher.service). Uses no CPU while idle.
+// link to the operator page (los_vision --preview 8080). Stop = SIGINT to the program's process group
+// (los_vision saves its log and clip as with Ctrl-C), SIGTERM after 8 s, SIGKILL after 12 s.
+// Runs as a systemd user service (tools/pi/los-launcher.service). Uses no CPU while idle.
 // 12-10 exhibition: if the program dies without a Stop (crash, camera / NPU error) it is started again
 // after 3 s, at most 5 times in 10 min (the log is appended, so the crash stays readable). POST
 // /restart = stop + start (the show page's admin panel uses it).
@@ -37,7 +37,7 @@ void on_term(int) { g_quit = 1; }
 
 const char* kPage = R"HTML(<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RCWS Launcher</title>
+<title>LOS Launcher</title>
 <style>
 :root{--bg:#0f1216;--panel:#171b21;--line:#262c35;--text:#e6e9ee;--muted:#8b95a3;--ok:#3fb96b;--bad:#e5484d;--accent:#4c8dff}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"DejaVu Sans",sans-serif}
@@ -49,7 +49,7 @@ button{font:inherit;color:#fff;border:0;border-radius:8px;padding:12px 20px;font
 #state{font-size:17px;font-weight:650}.muted{color:var(--muted)}a{color:var(--accent);font-weight:600}
 pre{background:#0c0f13;border:1px solid var(--line);border-radius:8px;padding:8px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace;max-height:340px;overflow:auto;white-space:pre-wrap;word-break:break-word;margin:0}
 </style></head><body><main>
-<h1>RCWS Stage 1 Launcher</h1>
+<h1>LOS Stage 1 Launcher</h1>
 <section><div class="row" style="justify-content:space-between"><span id="state">-</span><span class="muted" id="up"></span></div>
 <div class="row" style="margin-top:12px"><button id="start">Start Tracking</button><button id="stop">Stop</button>
 <a id="open" href="#" style="display:none">Open Control UI -&gt;</a></div></section>
@@ -120,7 +120,7 @@ int main(int argc, char** argv) {
     else if (k == "--cmd") cmd = argv[i + 1];
     else if (k == "--log") logp = argv[i + 1];
   }
-  if (cmd.empty()) { std::cerr << "usage: rcws_launcher --cmd SCRIPT [--port 8000] [--log FILE]\n"; return 2; }
+  if (cmd.empty()) { std::cerr << "usage: los_launcher --cmd SCRIPT [--port 8000] [--log FILE]\n"; return 2; }
   std::signal(SIGTERM, on_term);
   std::signal(SIGINT, on_term);
   const int ls = ::socket(AF_INET, SOCK_STREAM, 0);
@@ -135,20 +135,20 @@ int main(int argc, char** argv) {
     return 1;
   }
   ::listen(ls, 8);
-  std::cerr << "rcws_launcher: http://<pi>:" << port << "/  runs " << cmd << "\n";
+  std::cerr << "los_launcher: http://<pi>:" << port << "/  runs " << cmd << "\n";
   Child ch;
   auto start = [&](bool append) {
     if (ch.pid > 0) return;
     const pid_t pid = fork();
     if (pid == 0) {
-      setsid();   // own process group: stop reaches go.sh and rcws_vision together
+      setsid();   // own process group: stop reaches go.sh and los_vision together
       const int out = ::open(logp.c_str(), O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC), 0644);
       if (out >= 0) { dup2(out, 1); dup2(out, 2); ::close(out); }
       ::close(ls);
       execl("/bin/bash", "bash", cmd.c_str(), static_cast<char*>(nullptr));
       _exit(127);
     }
-    if (pid > 0) { ch.pid = pid; ch.t_start = rcws::now_ns(); ch.stopping = false; }
+    if (pid > 0) { ch.pid = pid; ch.t_start = los::now_ns(); ch.stopping = false; }
   };
   while (!g_quit) {
     // reap / escalate
@@ -163,27 +163,27 @@ int main(int argc, char** argv) {
           ch.restart_after = false;
           start(false);
         } else if (!by_user && ch.want) {   // died on its own: try again unless it keeps dying
-          const int64_t now = rcws::now_ns();
+          const int64_t now = los::now_ns();
           int recent = 0;
           for (int64_t t : ch.t_auto) recent += (t != 0 && now - t < 600000000000LL);
           if (recent < 5) {
             ch.t_respawn = now + 3000000000LL;
-            std::cerr << "rcws_launcher: program exited (" << ch.last_exit << "), restarting in 3 s\n";
+            std::cerr << "los_launcher: program exited (" << ch.last_exit << "), restarting in 3 s\n";
           } else {
             ch.want = false;
-            std::cerr << "rcws_launcher: program keeps exiting (5 restarts in 10 min), left stopped\n";
+            std::cerr << "los_launcher: program keeps exiting (5 restarts in 10 min), left stopped\n";
           }
         }
       } else if (ch.stopping) {
-        const double s = (rcws::now_ns() - ch.t_stop) * 1e-9;
+        const double s = (los::now_ns() - ch.t_stop) * 1e-9;
         if (s > 12) kill(-ch.pid, SIGKILL);
         else if (s > 8) kill(-ch.pid, SIGTERM);
       }
     }
-    if (ch.t_respawn && rcws::now_ns() >= ch.t_respawn) {
+    if (ch.t_respawn && los::now_ns() >= ch.t_respawn) {
       ch.t_respawn = 0;
       if (ch.want && ch.pid <= 0) {
-        ch.t_auto[ch.n_auto % 5] = rcws::now_ns();
+        ch.t_auto[ch.n_auto % 5] = los::now_ns();
         ch.n_auto++;
         start(true);
       }
@@ -201,7 +201,7 @@ int main(int argc, char** argv) {
       if (n <= 0) break;
       req.append(buf, size_t(n));
     }
-    const std::string path = rcws::web::http_path(req);
+    const std::string path = los::web::http_path(req);
     const bool post = req.rfind("POST", 0) == 0;
     if (path == "/" || path == "/index.html") {
       reply(fd, "200 OK", "text/html; charset=utf-8", kPage);
@@ -209,9 +209,9 @@ int main(int argc, char** argv) {
       char j[200];
       const bool run = ch.pid > 0 && !ch.stopping;
       std::snprintf(j, sizeof j, "{\"running\":%s,\"stopping\":%s,\"uptime\":%.1f,\"exit\":%s,\"auto_restarts\":%d,\"tail\":\"",
-                    run ? "true" : "false", ch.stopping ? "true" : "false", run ? (rcws::now_ns() - ch.t_start) * 1e-9 : 0.0,
+                    run ? "true" : "false", ch.stopping ? "true" : "false", run ? (los::now_ns() - ch.t_start) * 1e-9 : 0.0,
                     ch.last_exit == -999 ? "null" : std::to_string(ch.last_exit).c_str(), ch.n_auto);
-      reply(fd, "200 OK", "application/json; charset=utf-8", std::string(j) + rcws::web::json_escape(tail(logp, 40)) + "\"}");
+      reply(fd, "200 OK", "application/json; charset=utf-8", std::string(j) + los::web::json_escape(tail(logp, 40)) + "\"}");
     } else if (path == "/start" && post) {
       ch.want = true;
       ch.t_respawn = 0;
@@ -221,14 +221,14 @@ int main(int argc, char** argv) {
       ch.want = false;
       ch.t_respawn = 0;
       ch.restart_after = false;
-      if (ch.pid > 0 && !ch.stopping) { kill(-ch.pid, SIGINT); ch.stopping = true; ch.t_stop = rcws::now_ns(); }
+      if (ch.pid > 0 && !ch.stopping) { kill(-ch.pid, SIGINT); ch.stopping = true; ch.t_stop = los::now_ns(); }
       reply(fd, "200 OK", "application/json", "{}");
     } else if (path == "/restart" && post) {   // admin panel; cross-origin form POST, no body
       ch.want = true;
       ch.t_respawn = 0;
       if (ch.pid > 0) {
         ch.restart_after = true;
-        if (!ch.stopping) { kill(-ch.pid, SIGINT); ch.stopping = true; ch.t_stop = rcws::now_ns(); }
+        if (!ch.stopping) { kill(-ch.pid, SIGINT); ch.stopping = true; ch.t_stop = los::now_ns(); }
       } else {
         start(false);
       }

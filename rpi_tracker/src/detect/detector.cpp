@@ -5,7 +5,7 @@
 
 #include "common/clock.hpp"
 
-namespace rcws {
+namespace los {
 
 DetRequest make_request(const cv::Mat& src_rgb, const cv::Rect& src_roi, cv::Size input, float src_to_main,
                         uint32_t seq, int64_t t_sof, DetKind kind) {
@@ -118,4 +118,4 @@ class NullDetector final : public IDetector {
 
 std::unique_ptr<IDetector> make_null_detector(cv::Size input) { return std::make_unique<NullDetector>(input); }
 
-}  // namespace rcws
+}  // namespace los

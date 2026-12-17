@@ -6,7 +6,7 @@
 #include <sched.h>
 #include <cstring>
 
-namespace rcws {
+namespace los {
 
 // prio > 0 -> SCHED_FIFO with that priority; prio == 0 -> keep SCHED_OTHER.
 inline bool set_thread_rt(int cpu, int prio, const char* name) {
@@ -35,4 +35,4 @@ inline bool set_thread_rt(int cpu, int prio, const char* name) {
   return ok;
 }
 
-}  // namespace rcws
+}  // namespace los

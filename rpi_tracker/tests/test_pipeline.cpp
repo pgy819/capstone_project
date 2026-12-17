@@ -11,7 +11,7 @@
 #include "sim/synthetic.hpp"
 #include "test_util.hpp"
 
-using namespace rcws;
+using namespace los;
 
 namespace {
 
@@ -125,7 +125,7 @@ TEST(record_replay_is_deterministic) {
   SynthTraj tr = sine_traj(cfg.cam);
   tr.occl_t0 = 1.5;
   tr.occl_t1 = 1.7;
-  const std::string log1 = "/tmp/rcws_test_live.rlog", clip = "/tmp/rcws_test.rclip";
+  const std::string log1 = "/tmp/los_test_live.rlog", clip = "/tmp/los_test.rclip";
   const RunResult live = run(cfg, tr, 300, log1, clip);
 
   ReplaySource src(clip);

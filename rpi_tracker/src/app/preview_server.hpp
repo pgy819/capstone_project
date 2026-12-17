@@ -16,7 +16,7 @@
 #include "perception/mot.hpp"
 #include "perception/zncc_tracker.hpp"
 
-namespace rcws {
+namespace los {
 
 // v4: one track of the multi-target board, for drawing
 struct MotView {
@@ -148,4 +148,4 @@ class PreviewServer {
   std::string last_status_sent_;
 };
 
-}  // namespace rcws
+}  // namespace los

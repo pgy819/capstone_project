@@ -11,7 +11,7 @@
 #include "sim/synthetic.hpp"
 #include "test_util.hpp"
 
-using namespace rcws;
+using namespace los;
 
 namespace {
 std::string hex(const std::string& raw) {

@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace rcws {
+namespace los {
 
 double wrap_pi(double a) { return std::remainder(a, 2.0 * M_PI); }
 
@@ -125,4 +125,4 @@ void InvRangeFilter::update(int64_t t_ns, double rho_meas, double var) {
   t_ = t_ns;
 }
 
-}  // namespace rcws
+}  // namespace los

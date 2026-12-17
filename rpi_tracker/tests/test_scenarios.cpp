@@ -14,7 +14,7 @@
 #include "sim/synthetic.hpp"
 #include "test_util.hpp"
 
-using namespace rcws;
+using namespace los;
 
 namespace {
 
@@ -413,12 +413,12 @@ TEST(scenario_clutter_no_false_lock) {
 }
 
 // Robustness sweep over random seeds (scene clutter, detector noise, misses, false alarms).
-// Off by default (slow): RCWS_SWEEP=10 ./rcws_tests
+// Off by default (slow): LOS_SWEEP=10 ./los_tests
 TEST(scenario_seed_sweep) {
-  const char* e = std::getenv("RCWS_SWEEP");
+  const char* e = std::getenv("LOS_SWEEP");
   if (!e) return;
   const int n = std::atoi(e);
-  const char* only = std::getenv("RCWS_SWEEP_ONLY");   // e.g. RCWS_SWEEP_ONLY=cross: per-seed detail
+  const char* only = std::getenv("LOS_SWEEP_ONLY");   // e.g. LOS_SWEEP_ONLY=cross: per-seed detail
   for (const char* name : {"parallel", "cross", "merge", "pillar", "longocc", "exit", "dark", "clutter"}) {
     if (only && std::string(only) != name) continue;
     int lock_sw = 0, id_sw0 = 0, worst = 0;

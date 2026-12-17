@@ -1,4 +1,4 @@
-// Small, dependency-free helpers for the web page served by rcws_vision: SHA-1 + base64 for the
+// Small, dependency-free helpers for the web page served by los_vision: SHA-1 + base64 for the
 // WebSocket handshake (RFC 6455), WebSocket frame encode/decode, and minimal JSON field access for
 // the short command messages the page sends. Pure functions, unit-tested (tests/test_web.cpp).
 #pragma once
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace rcws::web {
+namespace los::web {
 
 std::string sha1_raw(const std::string& data);   // 20 bytes
 std::string base64(const std::string& raw);
@@ -34,4 +34,4 @@ std::optional<std::string> json_str(const std::string& j, const std::string& key
 std::optional<double> json_num(const std::string& j, const std::string& key);
 std::string json_escape(const std::string& s);
 
-}  // namespace rcws::web
+}  // namespace los::web

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <limits>
 
-namespace rcws {
+namespace los {
 namespace {
 
 constexpr double kInf = 1e9;
@@ -513,4 +513,4 @@ int TrackBoard::designate(int locked, int64_t t) {
   return designated_;
 }
 
-}  // namespace rcws
+}  // namespace los

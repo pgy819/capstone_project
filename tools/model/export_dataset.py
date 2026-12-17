@@ -29,7 +29,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from rcws_log import read_log  # noqa: E402
+from los_log import read_log  # noqa: E402
 
 PHONE, PERSON = 0, 1           # class ids in the exported dataset (and the custom HEF)
 LOG_CLS = {0: PHONE, 1: PERSON}  # ObjClass in the log
@@ -42,7 +42,7 @@ def read_clip(path):
     with open(path, "rb") as f:
         magic, ver, mw, mh, lw, lh, n = CLIP_HDR.unpack(f.read(CLIP_HDR.size))
         if magic != b"RCWSCLIP":
-            raise ValueError(f"{path}: not an RCWS clip")
+            raise ValueError(f"{path}: not an LOS clip")
         main_b, lo_b = mw * mh * 3 // 2, lw * lh * 3 // 2
         for _ in range(n):
             m = f.read(CLIP_META.size)

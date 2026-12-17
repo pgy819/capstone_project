@@ -5,7 +5,7 @@
 
 #include "common/rt.hpp"
 
-namespace rcws {
+namespace los {
 
 bool BinLog::open(const std::string& path, const std::string& cfg_text, int cpu) {
   f_ = std::fopen(path.c_str(), "wb");
@@ -79,4 +79,4 @@ void BinLog::run(int cpu) {
   std::fflush(f_);
 }
 
-}  // namespace rcws
+}  // namespace los

@@ -7,7 +7,7 @@
 
 #include "common/types.hpp"
 
-namespace rcws {
+namespace los {
 
 // How model-input pixels map back to main-stream pixels:
 //   main = crop.xy + (in - pad) / scale * src_to_main
@@ -77,4 +77,4 @@ Detection map_back(const InputMap& m, float x0, float y0, float x1, float y1, fl
 
 std::unique_ptr<IDetector> make_null_detector(cv::Size input);
 
-}  // namespace rcws
+}  // namespace los

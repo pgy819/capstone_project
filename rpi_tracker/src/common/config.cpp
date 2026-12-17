@@ -5,7 +5,7 @@
 #include <sstream>
 #include <variant>
 
-namespace rcws {
+namespace los {
 namespace {
 
 using Ref = std::variant<int*, float*, double*, bool*, std::string*>;
@@ -153,4 +153,4 @@ std::string Config::dump() const {
   return o.str();
 }
 
-}  // namespace rcws
+}  // namespace los

@@ -4,7 +4,7 @@
 #include "control/servo_comp.hpp"
 #include "test_util.hpp"
 
-using namespace rcws;
+using namespace los;
 
 namespace {
 constexpr double kDeg = M_PI / 180;

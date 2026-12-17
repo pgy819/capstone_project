@@ -4,7 +4,7 @@
 
 #include "record/binlog.hpp"
 
-namespace rcws {
+namespace los {
 namespace {
 
 #pragma pack(push, 1)
@@ -155,4 +155,4 @@ std::optional<DetectionBatch> ReplayDetector::poll() {
   return b;
 }
 
-}  // namespace rcws
+}  // namespace los

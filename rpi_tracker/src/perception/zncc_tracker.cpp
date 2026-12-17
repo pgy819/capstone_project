@@ -4,7 +4,7 @@
 #include <cmath>
 #include <opencv2/imgproc.hpp>
 
-namespace rcws {
+namespace los {
 namespace {
 
 // 1-D parabola vertex offset from three samples (Sec 3.6 eq.)
@@ -151,4 +151,4 @@ NccResult ZnccTracker::match(const cv::Mat& y, cv::Point2d pred, double radius, 
   return r;
 }
 
-}  // namespace rcws
+}  // namespace los

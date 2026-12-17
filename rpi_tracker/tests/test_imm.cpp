@@ -4,7 +4,7 @@
 #include "estimation/imm.hpp"
 #include "test_util.hpp"
 
-using namespace rcws;
+using namespace los;
 
 static int64_t ns(double s) { return int64_t(s * 1e9); }
 

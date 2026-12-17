@@ -4,7 +4,7 @@
 
 #include "common/clock.hpp"
 
-namespace rcws {
+namespace los {
 namespace {
 
 cv::Mat phone_texture(int w, int h, bool plain, std::mt19937& rng) {
@@ -241,9 +241,9 @@ std::optional<DetectionBatch> OracleDetector::poll() {
   return b;
 }
 
-}  // namespace rcws
+}  // namespace los
 
-namespace rcws {
+namespace los {
 
 const char* scenario_names() { return "sine parallel cross merge pillar longocc exit dark clutter"; }
 
@@ -305,4 +305,4 @@ SynthTraj make_scenario(const std::string& name, const CameraCfg& cam, int* fram
   return tr;
 }
 
-}  // namespace rcws
+}  // namespace los
